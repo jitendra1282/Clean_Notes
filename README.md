@@ -2,6 +2,10 @@
 
 Clean Notes is an offline-first handwriting notebook for engineering lectures and exam revision. It uses HTML, CSS, vanilla JavaScript, IndexedDB, and a service worker. The repository includes editable sample notes so you can try the pen, erasers, and page controls as soon as it opens.
 
+## Download the source
+
+[Download Clean Notes as a ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/heads/main.zip). Sign in to GitHub with an account that has access to this repository.
+
 ## Run locally
 
 From the repository root, serve the files with any static HTTP server. For example, run `python3 -m http.server 8000`, then open `http://localhost:8000/`. Service workers require HTTPS or localhost.
