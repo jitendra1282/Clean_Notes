@@ -1,0 +1,206 @@
+const STORES = ["folders", "notes", "pages", "meta"];
+const DATABASE = `clean-notes:${new URL("./", import.meta.url).pathname}`;
+const BACKUP_FORMAT = "clean-notes";
+const BACKUP_VERSION = 1;
+
+export const TEMPLATES = Object.freeze({
+  plain: "Plain",
+  ruled: "Ruled",
+  dots: "Dot Grid",
+  cornell: "Cornell / Short-Notes",
+});
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  id: "workspace",
+  template: "dots",
+  dark: false,
+  pencil: false,
+  folderId: null,
+  noteId: null,
+  pageIndex: 0,
+});
+
+export function newId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))]
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function newPage(template) {
+  return { id: newId(), template, strokes: [], undo: [], redo: [] };
+}
+
+function requestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function openDatabase(seed) {
+  const request = indexedDB.open(DATABASE, 1);
+  request.onupgradeneeded = () => {
+    const initial = seed();
+    for (const name of STORES) {
+      const store = request.result.createObjectStore(name, { keyPath: "id" });
+      for (const value of initial[name]) store.add(value);
+    }
+  };
+  return requestResult(request);
+}
+
+export function put(store, value) {
+  return { store, id: value.id, value };
+}
+
+export function remove(store, id) {
+  return { store, id, value: null };
+}
+
+export class Library {
+  constructor(database, onStatus) {
+    this.database = database;
+    this.onStatus = onStatus;
+    this.pending = new Map();
+    this.saving = false;
+  }
+
+  static async open(onStatus, seed) {
+    const database = await openDatabase(seed);
+    database.onversionchange = () => database.close();
+    return new Library(database, onStatus);
+  }
+
+  async read(store, id) {
+    const key = `${store}:${id}`;
+    if (this.pending.has(key)) return this.pending.get(key).value;
+    const value = await requestResult(this.database.transaction(store).objectStore(store).get(id));
+    return this.pending.has(key) ? this.pending.get(key).value : value;
+  }
+
+  async snapshot(stores) {
+    const transaction = this.database.transaction(stores, "readonly");
+    const records = await Promise.all(stores.map(name => requestResult(transaction.objectStore(name).getAll())));
+    return Object.fromEntries(stores.map((name, index) => {
+      const map = new Map(records[index].map(record => [record.id, record]));
+      for (const change of this.pending.values()) {
+        if (change.store !== name) continue;
+        if (change.value) map.set(change.id, change.value);
+        else map.delete(change.id);
+      }
+      return [name, [...map.values()]];
+    }));
+  }
+
+  save(changes) {
+    for (const change of changes) this.pending.set(`${change.store}:${change.id}`, change);
+    void this.flush();
+  }
+
+  async flush() {
+    if (this.saving || !this.pending.size) return;
+    this.saving = true;
+    this.onStatus("saving");
+    try {
+      while (this.pending.size) {
+        const batch = [...this.pending];
+        await this.write(batch.map(([, change]) => change));
+        for (const [key, change] of batch) {
+          if (this.pending.get(key) === change) this.pending.delete(key);
+        }
+      }
+      this.onStatus("saved");
+    } catch (error) {
+      this.onStatus("error", error);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  write(changes) {
+    return new Promise((resolve, reject) => {
+      const stores = [...new Set(changes.map(change => change.store))];
+      let transaction;
+      try {
+        transaction = this.database.transaction(stores, "readwrite", { durability: "strict" });
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        transaction = this.database.transaction(stores, "readwrite");
+      }
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error || new Error("IndexedDB write aborted"));
+      try {
+        for (const { store, id, value } of changes) {
+          const records = transaction.objectStore(store);
+          if (value) records.put(value);
+          else records.delete(id);
+        }
+      } catch (error) {
+        transaction.abort();
+        reject(error);
+      }
+    });
+  }
+}
+
+export async function makeBackup(library) {
+  const { folders, notes, pages } = await library.snapshot(["folders", "notes", "pages"]);
+  const pageIds = new Set(notes.flatMap(note => note.pageIds));
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    folders,
+    notes,
+    pages: pages.filter(page => pageIds.has(page.id)),
+  };
+}
+
+const isId = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const isName = value => typeof value === "string" && value.trim().length > 0 && value.length <= 120;
+const isTemplate = value => typeof value === "string" && Object.hasOwn(TEMPLATES, value);
+const isTimestamp = value => Number.isFinite(value) && value >= 0 && value <= 8.64e15;
+const isPoint = point => Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)
+  && point[0] >= 0 && point[0] <= 800 && point[1] >= 0 && point[1] <= 1132 && point[2] >= 0 && point[2] <= 1;
+
+function isStroke(stroke) {
+  return stroke && typeof stroke.color === "string" && (stroke.color === "ink" || /^#[\da-f]{6}$/i.test(stroke.color))
+    && Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 30
+    && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.every(isPoint);
+}
+
+function isHistory(history) {
+  return Array.isArray(history) && history.every(action => action
+    && [action.added, action.removed].every(list => Array.isArray(list) && list.every(entry => entry
+      && Number.isSafeInteger(entry.index) && entry.index >= 0 && isStroke(entry.stroke))));
+}
+
+export function parseBackup(text) {
+  const invalid = () => new Error("This file is not a valid Clean Notes backup.");
+  let backup;
+  try {
+    backup = JSON.parse(text);
+  } catch {
+    throw invalid();
+  }
+  if (backup?.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION) throw invalid();
+
+  const { folders, notes, pages } = backup;
+  if (!Array.isArray(folders) || !Array.isArray(notes) || !Array.isArray(pages)) throw invalid();
+  if (!folders.every(folder => folder && isId(folder.id) && isName(folder.name))) throw invalid();
+  const folderIds = new Set(folders.map(folder => folder.id));
+  if (folderIds.size !== folders.length) throw invalid();
+
+  if (!pages.every(page => page && isId(page.id) && isTemplate(page.template)
+    && Array.isArray(page.strokes) && page.strokes.every(isStroke) && isHistory(page.undo) && isHistory(page.redo))) throw invalid();
+  const pageIds = new Set(pages.map(page => page.id));
+  if (pageIds.size !== pages.length) throw invalid();
+
+  if (!notes.every(note => note && isId(note.id) && isName(note.title)
+    && (note.folderId === null || folderIds.has(note.folderId)) && isTimestamp(note.modified)
+    && Array.isArray(note.pageIds) && note.pageIds.length && note.pageIds.every(id => pageIds.has(id)))) throw invalid();
+  if (new Set(notes.map(note => note.id)).size !== notes.length) throw invalid();
+  const referenced = notes.flatMap(note => note.pageIds);
+  if (referenced.length !== pageIds.size || new Set(referenced).size !== pageIds.size) throw invalid();
+
+  return { folders, notes, pages };
+}

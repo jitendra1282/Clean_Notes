@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f9fc">
+  <meta name="description" content="An offline notebook for handwritten lecture and revision notes.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Clean Notes</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-library" aria-hidden="true">
+    <symbol id="i-notebook" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 3v18M3 8h4M3 16h4m5-7h5m-5 4h5"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol>
+    <symbol id="i-stack" viewBox="0 0 24 24"><path d="M8 4h9a2 2 0 0 1 2 2v11M5 8h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M13 3v5h5M8 12h6m-6 4h6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l1.2-5.6L16 3.6a1.6 1.6 0 0 1 2.3 0l2.1 2.1a1.6 1.6 0 0 1 0 2.3L9.6 18.8 4 20Z"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m13 19 7-7a2 2 0 0 0 0-2.8l-5.2-5.2a2 2 0 0 0-2.8 0L4 12a2 2 0 0 0 0 2.8L8.2 19H20M8 8l8 8"/></symbol>
+    <symbol id="i-lasso" viewBox="0 0 24 24"><path d="M8 16c-3-1-5-3.1-5-6 0-3.9 4-6.5 9-6.5s9 2.6 9 6.5-4 6.5-9 6.5"/><path d="M10.5 20c-2.1-.4-3.5-1.7-3.5-3.1 0-1.2.9-2.1 2.1-2.1 1.1 0 2 .8 2 1.9 0 .9-.7 1.7-1.7 2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5m-5-5h10a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5m5-5H10a5 5 0 0 0-5 5v2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" stroke-width="3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.7 14a8.8 8.8 0 0 1-10.7-10.7A8.8 8.8 0 1 0 20.7 14Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M5 9V5h4m6 0h4v4m0 6v4h-4m-6 0H5v-4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M21 11.3a9 9 0 1 0-9 9.7h1.4a1.6 1.6 0 0 0 1.2-2.7 1.5 1.5 0 0 1 1.1-2.5h1.2c2.2 0 4.1-1.6 4.1-4.5Z"/><path d="M7 11h.01m3-4h.01m4 0h.01m3 3h.01" stroke-width="2.6"/></symbol>
+  </svg>
+
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Note library">
+      <div class="sidebar-header">
+        <div class="brand"><span class="brand-mark"><svg><use href="#i-notebook"/></svg></span><span>Clean Notes</span></div>
+        <button class="icon-button" id="backup" type="button" aria-label="Export / Backup" aria-haspopup="menu" aria-expanded="false" title="Export / Backup"><svg><use href="#i-backup"/></svg></button>
+      </div>
+      <div class="sidebar-actions">
+        <button class="primary-button new-note" id="new-note" type="button"><svg><use href="#i-plus"/></svg>New note</button>
+        <label class="search"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search notes…" aria-label="Search note titles" autocomplete="off"></label>
+      </div>
+      <div class="sidebar-scroll">
+        <button class="folder-button all-notes" id="all-notes" type="button"><svg><use href="#i-stack"/></svg><span>All notes</span><span class="count" id="all-count"></span></button>
+        <div class="section-heading"><h2>Subjects</h2><button class="icon-button small" id="new-folder" type="button" aria-label="New subject" title="New subject"><svg><use href="#i-plus"/></svg></button></div>
+        <div id="folders"></div>
+        <div class="section-heading notes-heading"><h2 id="notes-heading">Recent notes</h2></div>
+        <div id="notes"></div>
+      </div>
+      <div class="sidebar-footer"><svg><use href="#i-lock"/></svg><span>Stored on this device</span></div>
+    </aside>
+    <button id="sidebar-backdrop" class="sidebar-backdrop" aria-label="Close sidebar" type="button"></button>
+
+    <main class="workspace">
+      <header class="workspace-header">
+        <button class="icon-button" id="sidebar-toggle" type="button" aria-label="Toggle sidebar" title="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><svg><use href="#i-sidebar"/></svg></button>
+        <div class="header-divider"></div>
+        <div class="breadcrumbs">
+          <span id="crumb-folder"></span><svg id="crumb-arrow"><use href="#i-right"/></svg><h1 id="note-title">Clean Notes</h1>
+        </div>
+        <div class="header-actions">
+          <span class="save-status" id="save-status" role="status"><span class="status-dot"></span><span id="save-label">Opening library…</span></span>
+          <button class="pencil-toggle" id="pencil-only" type="button" role="switch" aria-checked="false" title="Ignore touch for inking. Pinch and pan with two fingers."><svg><use href="#i-pen"/></svg><span>Pencil only</span><span class="switch-track" aria-hidden="true"></span></button>
+          <button class="icon-button" id="note-menu" type="button" aria-label="Note options" title="Note options" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-more"/></svg></button>
+        </div>
+      </header>
+
+      <section class="editor" id="editor" aria-label="Note editor" hidden>
+        <div class="toolbar-area">
+          <div class="toolbar" role="group" aria-label="Drawing tools">
+            <div class="tool-group" role="group" aria-label="Active tool">
+              <button class="icon-button tool-button" type="button" data-tool="pen" aria-label="Pen" aria-pressed="true" title="Pen (P)"><svg><use href="#i-pen"/></svg></button>
+              <button class="icon-button tool-button" type="button" data-tool="eraser" aria-label="Stroke eraser" aria-pressed="false" title="Stroke eraser (E)"><svg><use href="#i-eraser"/></svg></button>
+              <button class="icon-button tool-button" type="button" data-tool="lasso" aria-label="Circle to erase" aria-pressed="false" title="Circle to erase (L)"><svg><use href="#i-lasso"/></svg></button>
+            </div>
+            <div class="tool-group swatches" role="group" aria-label="Pen color">
+              <button class="swatch neutral-swatch" type="button" data-color="ink" aria-pressed="true" aria-label="Ink Black" title="Ink Black"><span></span></button>
+              <button class="swatch" type="button" data-color="#3159d8" aria-pressed="false" aria-label="Royal Blue" title="Royal Blue"><span style="--ink:#3159d8"></span></button>
+              <button class="swatch" type="button" data-color="#d43e58" aria-pressed="false" aria-label="Crimson Red" title="Crimson Red"><span style="--ink:#d43e58"></span></button>
+              <button class="swatch" type="button" data-color="#168563" aria-pressed="false" aria-label="Emerald Green" title="Emerald Green"><span style="--ink:#168563"></span></button>
+              <button class="swatch" type="button" data-color="#e79424" aria-pressed="false" aria-label="Amber Orange" title="Amber Orange"><span style="--ink:#e79424"></span></button>
+              <button class="swatch" type="button" data-color="#8054d6" aria-pressed="false" aria-label="Violet" title="Violet"><span style="--ink:#8054d6"></span></button>
+              <label class="custom-color icon-button" title="Custom color"><svg><use href="#i-palette"/></svg><input id="custom-color" type="color" value="#3159d8" aria-label="Custom pen color"></label>
+            </div>
+            <div class="tool-group nibs" role="group" aria-label="Pen thickness">
+              <button class="nib-button" type="button" data-width="0.5" aria-pressed="false" aria-label="Fine, 0.5 mm" title="Fine (0.5 mm)"><span style="--nib:2px"></span></button>
+              <button class="nib-button" type="button" data-width="1" aria-pressed="true" aria-label="Medium, 1.0 mm" title="Medium (1.0 mm)"><span style="--nib:4px"></span></button>
+              <button class="nib-button" type="button" data-width="2.5" aria-pressed="false" aria-label="Bold, 2.5 mm" title="Bold (2.5 mm)"><span style="--nib:7px"></span></button>
+            </div>
+            <div class="tool-group" role="group" aria-label="Page history">
+              <button class="icon-button" id="undo" type="button" aria-label="Undo" title="Undo (⌘Z)" disabled><svg><use href="#i-undo"/></svg></button>
+              <button class="icon-button" id="redo" type="button" aria-label="Redo" title="Redo (⇧⌘Z)" disabled><svg><use href="#i-redo"/></svg></button>
+              <button class="icon-button clear-button" id="clear" type="button" aria-label="Clear page" title="Clear page"><svg><use href="#i-trash"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="viewport" id="viewport" aria-label="Drawing area">
+          <div class="paper" id="paper">
+            <canvas id="ink" aria-label="Handwritten note page"></canvas>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+          </div>
+        </div>
+
+        <footer class="editor-footer">
+          <div class="paper-controls">
+            <button class="footer-button" id="templates" type="button" aria-haspopup="menu" aria-expanded="false" title="Paper template"><svg><use href="#i-grid"/></svg><span id="template-label">Dot Grid</span><svg class="chevron"><use href="#i-down"/></svg></button>
+            <button class="icon-button footer-button" id="dark-paper" type="button" aria-label="Dark study paper" aria-pressed="false" title="Dark study paper"><svg><use href="#i-moon"/></svg></button>
+          </div>
+          <div class="page-controls" aria-label="Page navigation">
+            <button class="icon-button" id="previous-page" type="button" aria-label="Previous page" title="Previous page"><svg><use href="#i-left"/></svg></button>
+            <label class="page-picker"><span id="page-label">Page 1 of 1</span><svg class="chevron"><use href="#i-down"/></svg><select id="page-select" aria-label="Switch page"></select></label>
+            <button class="icon-button" id="next-page" type="button" aria-label="Next page" title="Next page"><svg><use href="#i-right"/></svg></button>
+            <button class="footer-button new-page" id="new-page" type="button" title="New page"><svg><use href="#i-plus"/></svg><span>New page</span></button>
+          </div>
+          <div class="zoom-controls">
+            <button class="footer-button" id="zoom" type="button" aria-label="Reset zoom to 100%" title="Reset zoom to 100%"><svg><use href="#i-fit"/></svg><span>100%</span></button>
+          </div>
+        </footer>
+      </section>
+
+      <div class="empty-workspace" id="empty-workspace" hidden>
+        <span class="empty-icon"><svg><use href="#i-notebook"/></svg></span>
+        <h2 id="empty-title">Select a note</h2>
+        <p id="empty-message">Open a note from the sidebar or create a new one.</p>
+        <button class="primary-button" id="empty-new" type="button"><svg><use href="#i-plus"/></svg>New note</button>
+      </div>
+    </main>
+  </div>
+
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="dialog-form" method="dialog">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-message" hidden></p>
+      <label id="dialog-field" hidden><span id="dialog-label"></span><input id="dialog-input" type="text" maxlength="120" autocomplete="off"></label>
+      <label id="dialog-choice" hidden><span id="dialog-choice-label"></span><select id="dialog-select"></select></label>
+      <div class="dialog-actions">
+        <button class="secondary-button" id="dialog-cancel" type="button">Cancel</button>
+        <button class="primary-button" id="dialog-confirm" type="submit" value="confirm">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="print-document" id="print-document" aria-hidden="true"></div>
+</body>
+</html>
