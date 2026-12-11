@@ -4,7 +4,7 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 
 ## Versions
 
-**Current version in this checkout is v5.**
+**Current version in this checkout is v9.**
 
 | Version | Changes | Source archive |
 | --- | --- | --- |
@@ -13,6 +13,12 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 | [v3](https://github.com/jitendra1282/Clean_Notes/tree/v3) | Append a blank page when content is added to the last page, delete individual pages, zoom with buttons, and refit on rotation. | [Download v3 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v3.zip) |
 | [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
 | [v1](https://github.com/jitendra1282/Clean_Notes/tree/v1) | Offline handwriting, stroke eraser, circle-to-erase, subjects, paper templates, dark study mode, and local backups. | [Download v1 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v1.zip) |
+
+v8 carries strokes across page breaks and groups the segments into one undo or redo action.
+
+v7 fixes last-page creation during a fullscreen resize and mounts new pages immediately in either view.
+
+v6 adds edge-to-edge Full-Screen Paper Mode, a sliding toolbar, and Safari selection controls that leave text editing available.
 
 GitHub access to this repository is required. Version archives contain the app source. Use **Export all notes (.json)** inside Clean Notes to back up your notes.
 
@@ -33,6 +39,7 @@ The app requests persistent storage at startup. The browser decides whether to g
 - Use the sidebar to create subjects, search note titles, and manage notes. Each row’s **⋯** button opens its actions. Deleting a subject moves its notes to **Unfiled**. Deleting a note removes its pages.
 - Use the pen, stroke eraser, or circle-to-erase tool. The lasso erases each stroke with a sampled point inside the loop. Use **Undo** and **Redo** on each page to recover edits, including a clear.
 - Turn on **Pencil only** to write with Apple Pencil and scroll with one finger. Pan and pinch with two fingers in either mode. Use the floating **−** and **+** buttons to zoom from 50% to 300%, or tap the percentage to return to fit width at 100%. The pages refit when the device rotates, and the sidebar collapses in narrow portrait layouts. On a desktop, scroll or hold **Space** while dragging to pan, and use **Ctrl/⌘ + wheel** to zoom.
+- Tap **Full Screen** in the top bar or open **⋯ → Full-Screen Paper Mode** to use the whole screen for paper. The left arrow folds the drawing toolbar away, and the remaining tab opens it again. Use **Exit** on the toolbar or in the top-right corner to restore the regular controls. Pinch and scroll work in either orientation. Full-Screen Mode zooms out to fit the page width, and a thin divider marks each page break.
 - Scroll through all pages in a note. Finishing a pen stroke or adding an image or text box on the last page creates one blank page with the same paper template. Use **Add Page** below the stack or **New page** in the footer to add one directly. To remove a page, tap the trash icon beside its page number or in the footer and confirm. Every note keeps at least one page. The footer lets you jump to a page or switch between light and dark paper.
 - Use **Insert Image** to attach photos or files. Use **Text / Paste** to create a text box or paste from the system clipboard. You can also use the system Paste command directly on a page. The current ink color applies to new text boxes, and text boxes have three font sizes.
 - Tap a text box to select it, then drag its top handle or border to move it. Resize with the right, bottom, or bottom-right handles. Double-tap the box or choose **Edit** to type on the page. The box grows as you add lines, and tapping outside saves the edit. Use **S**, **M**, or **L** to change the font size.

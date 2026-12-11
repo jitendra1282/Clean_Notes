@@ -11,6 +11,7 @@ const PORTRAIT_DRAWER = "(max-width: 900px) and (orientation: portrait)";
 const SMALL_SCREEN = matchMedia(`(max-width: 760px), ${PORTRAIT_DRAWER}`);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY_LIMIT = 100;
+const EDITABLE_TEXT = "textarea:not([readonly], :disabled), input:is([type=text], [type=search], :not([type])):not([readonly], :disabled)";
 const SUBJECT_COLORS = ["#4f6dda", "#8159c6", "#19866f", "#ae6f26"];
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const toolButtons = [...document.querySelectorAll("[data-tool]")];
@@ -44,6 +45,8 @@ let sidebarClosed = SMALL_SCREEN.matches;
 
 const paper = new PaperCanvas($("viewport"), {
   edit: editStrokes,
+  penStroke: editPenStroke,
+  overflowPage: appendOverflowPage,
   focus: focusPage,
   deleteButton: pageDeleteButton,
   moveIcon: () => icon("move"),
@@ -82,6 +85,40 @@ function setSidebar(closed) {
   $("sidebar-toggle").setAttribute("aria-expanded", String(!closed));
   $("sidebar").inert = closed;
   if (moveFocus) $("sidebar-toggle").focus();
+}
+
+function slidePaperToolbar(collapsed) {
+  const panel = $("paper-rail-panel");
+  const arrow = $("paper-slide");
+  if (collapsed && panel.contains(document.activeElement)) arrow.focus({ preventScroll: true });
+  panel.inert = collapsed;
+  $("paper-rail").classList.toggle("collapsed", collapsed);
+  $("paper-corner-exit").hidden = !paper.fullScreen || !collapsed;
+  const label = collapsed ? "Show drawing tools" : "Hide drawing tools";
+  arrow.setAttribute("aria-expanded", String(!collapsed));
+  arrow.setAttribute("aria-label", label);
+  arrow.title = label;
+}
+
+function setPaperMode(active) {
+  if (active === paper.fullScreen || (active && !page)) return;
+  closeMenu();
+  paper.finish();
+  paper.setFullScreen(active, () => {
+    $("app").classList.toggle("paper-mode", active);
+    $("paper-mode").setAttribute("aria-pressed", String(active));
+    $("paper-rail").hidden = !active;
+    if (active) $("paper-rail-panel").prepend($("drawing-toolbar"));
+    else $("standard-toolbar").append($("drawing-toolbar"));
+    slidePaperToolbar(false);
+  });
+  if (active) $("viewport").focus({ preventScroll: true });
+  else if (page) $("paper-mode").focus({ preventScroll: true });
+}
+
+function preventPaperSelection(event) {
+  const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+  if (!target?.isContentEditable && !target?.closest(EDITABLE_TEXT)) event.preventDefault();
 }
 
 function setSaveStatus(state, error) {
@@ -196,6 +233,7 @@ function renderHeader() {
   $("crumb-folder").hidden = $("crumb-arrow").hidden = !activeNote;
   $("crumb-folder").textContent = activeNote ? folderName(activeNote.folderId) : "";
   $("note-menu").disabled = !activeNote;
+  $("paper-mode").disabled = !page;
   $("share").disabled = !page || preparingShare;
   $("pencil-only").setAttribute("aria-checked", String(settings.pencil));
   document.title = activeNote ? `${activeNote.title} · Clean Notes` : "Clean Notes";
@@ -218,8 +256,8 @@ function renderPageControls() {
   $("template-label").textContent = TEMPLATES[page.template];
   $("templates").setAttribute("aria-label", `Paper template: ${TEMPLATES[page.template]}`);
   $("templates").title = TEMPLATES[page.template];
-  $("undo").disabled = !page.undo.length;
-  $("redo").disabled = !page.redo.length;
+  $("undo").disabled = historyIndex(activeNote, page, true) < 0;
+  $("redo").disabled = historyIndex(activeNote, page, false) < 0;
   $("clear").disabled = !page.strokes.length;
 }
 
@@ -256,6 +294,7 @@ function renderTools() {
 }
 
 function showEmpty(title = "Select a note", message = "Open a note from the sidebar or create a new one.") {
+  setPaperMode(false);
   $("editor").hidden = true;
   $("empty-workspace").hidden = false;
   $("empty-title").textContent = title;
@@ -337,18 +376,22 @@ function changePage(index) {
   paper.goTo(index);
 }
 
-function registerActivity(note, record, { stroke, addedContent = false } = {}) {
+function registerPageChanges(note, edits, blank = null) {
   const top = matchingNotes()[0];
-  const blank = addedContent && note.pageIds.at(-1) === record.id ? addBlankPage(note, record.template) : null;
   note.modified = Date.now();
-  const changes = [put("pages", record), put("notes", note)];
+  const changes = [put("notes", note), ...edits.map(({ record }) => put("pages", record))];
   if (blank) changes.push(put("pages", blank));
   library.save(changes);
   if (note === activeNote) {
-    paper.updatePage(record, stroke);
-    if (blank || record === page) renderPageControls();
+    for (const { record, stroke } of edits) paper.updatePage(record, stroke);
+    if (blank || edits.some(edit => edit.record === page)) renderPageControls();
   }
   if (blank || top?.id !== note.id) renderLibrary();
+}
+
+function registerActivity(note, record, { stroke, addedContent = false } = {}) {
+  const blank = addedContent && note.pageIds.at(-1) === record.id ? addBlankPage(note, record.template) : null;
+  registerPageChanges(note, [{ record, stroke }], blank);
 }
 
 function applyHistory(entries, insert, deleted) {
@@ -356,11 +399,47 @@ function applyHistory(entries, insert, deleted) {
   for (const entry of insert) entries.splice(entry.index, 0, entry.stroke ?? entry.item);
 }
 
-function saveEdit(note, record, action, options) {
+function pushPageHistory(note, record, action) {
+  for (const previous of record.redo) {
+    if (previous.target !== "stroke-group") continue;
+    const group = note.strokeGroups?.[previous.id];
+    if (group?.undone) group.discarded = true;
+  }
   record.undo.push(action);
   if (record.undo.length > HISTORY_LIMIT) record.undo.shift();
   record.redo = [];
+}
+
+function saveEdit(note, record, action, options) {
+  pushPageHistory(note, record, action);
   registerActivity(note, record, options);
+}
+
+function orderedStroke(record, stroke) {
+  record.strokeOrder = (record.strokeOrder || 0) + 1;
+  return { ...stroke, order: record.strokeOrder };
+}
+
+function applyStrokeHistory(note, record, insert, deleted) {
+  const { strokes } = record;
+  for (let index = deleted.length - 1; index >= 0; index--) {
+    const entry = deleted[index];
+    const position = entry.stroke.order === undefined
+      ? entry.index : strokes.findIndex(stroke => stroke.order === entry.stroke.order);
+    if (position >= 0) strokes.splice(position, 1);
+  }
+  for (const { index, stroke } of insert) {
+    if (stroke.group && note.strokeGroups?.[stroke.group]?.undone) continue;
+    if (stroke.group && record.undo.some(action =>
+      action.removed?.some(entry => entry.stroke?.order === stroke.order))) continue;
+    if (stroke.order === undefined) {
+      strokes.splice(index, 0, stroke);
+    } else {
+      // Preserve the ink stacking order even when another page undoes a shared stroke.
+      const position = strokes.findIndex(item => item.order > stroke.order);
+      strokes.splice(position < 0 ? strokes.length : position, 0, stroke);
+    }
+  }
 }
 
 function editStrokes(record, stroke, removed, completed = false) {
@@ -371,9 +450,37 @@ function editStrokes(record, stroke, removed, completed = false) {
     });
   }
   if (!stroke && !deleted.length) return;
+  if (stroke) stroke = orderedStroke(record, stroke);
   const added = stroke ? [{ index: record.strokes.length - deleted.length, stroke }] : [];
-  applyHistory(record.strokes, added, deleted);
+  applyStrokeHistory(activeNote, record, added, deleted);
   saveEdit(activeNote, record, { added, removed: deleted }, { stroke, addedContent: !!stroke && completed });
+}
+
+function editPenStroke(parts, color, width, completed) {
+  if (parts.length === 1) {
+    const { view, points } = parts[0];
+    editStrokes(view.page, { color, width, points }, new Set(), completed);
+    return;
+  }
+  const note = activeNote;
+  const id = newId();
+  const pages = new Map();
+  for (const { view, points } of parts) {
+    const record = view.page;
+    const stroke = orderedStroke(record, { color, width, points, group: id });
+    if (!pages.has(record)) pages.set(record, []);
+    pages.get(record).push(stroke);
+    record.strokes.push(stroke);
+  }
+  note.strokeGroups ??= {};
+  note.strokeGroups[id] = { pageIds: [...pages.keys()].map(record => record.id) };
+  const marker = { target: "stroke-group", id };
+  for (const [record, strokes] of pages) {
+    record.splitStrokes ??= {};
+    record.splitStrokes[id] = strokes;
+    pushPageHistory(note, record, marker);
+  }
+  registerPageChanges(note, [...pages.keys()].map(record => ({ record })));
 }
 
 function editItems(note, record, items, removals = []) {
@@ -415,18 +522,61 @@ function moveItem(record, before, after) {
   saveEdit(activeNote, record, { target: "image-layout", id: before.id, before: imageLayout(before), after: layout });
 }
 
+function historyIndex(note, record, undoing) {
+  const history = undoing ? record.undo : record.redo;
+  for (let index = history.length - 1; index >= 0; index--) {
+    const action = history[index];
+    if (action.target !== "stroke-group") return index;
+    const group = note.strokeGroups?.[action.id];
+    if (group && !group.discarded && Boolean(group.undone) !== undoing) return index;
+  }
+  return -1;
+}
+
+function stepStrokeGroup(note, action, undoing) {
+  const group = note.strokeGroups[action.id];
+  group.undone = undoing;
+  const edits = [];
+  for (const pageId of group.pageIds) {
+    const record = notePages.find(entry => entry.id === pageId);
+    if (!record) continue;
+    const source = undoing ? record.undo : record.redo;
+    const target = undoing ? record.redo : record.undo;
+    const index = source.findIndex(entry => entry.target === action.target && entry.id === action.id);
+    if (index >= 0) {
+      source.splice(index, 1);
+      target.push(action);
+    }
+    const entries = (record.splitStrokes?.[action.id] || []).map(stroke => ({ stroke }));
+    if (undoing) applyStrokeHistory(note, record, [], entries);
+    else applyStrokeHistory(note, record, entries, []);
+    edits.push({ record });
+  }
+  registerPageChanges(note, edits);
+}
+
 function stepPageHistory(note, record, undoing) {
   const source = undoing ? record.undo : record.redo;
   const target = undoing ? record.redo : record.undo;
-  const action = source.pop();
-  if (!action) return;
+  const index = historyIndex(note, record, undoing);
+  if (index < 0) return;
+  const action = source[index];
+  if (action.target === "stroke-group") {
+    stepStrokeGroup(note, action, undoing);
+    return;
+  }
+  source.splice(index, 1);
   if (action.target === "image-layout") {
     updateImageLayout(record, action.id, undoing ? action.before : action.after);
   } else {
-    const { added, removed } = action;
-    const entries = action.target === "items" ? (record.items = [...record.items]) : record.strokes;
-    if (undoing) applyHistory(entries, removed, added);
-    else applyHistory(entries, added, removed);
+    const insert = undoing ? action.removed : action.added;
+    const deleted = undoing ? action.added : action.removed;
+    if (action.target === "items") {
+      record.items = [...record.items];
+      applyHistory(record.items, insert, deleted);
+    } else {
+      applyStrokeHistory(note, record, insert, deleted);
+    }
   }
   target.push(action);
   registerActivity(note, record);
@@ -446,6 +596,11 @@ function addBlankPage(note, template) {
     paper.appendPage(record);
   }
   return record;
+}
+
+function appendOverflowPage(template) {
+  const record = addBlankPage(activeNote, template);
+  registerPageChanges(activeNote, [], record);
 }
 
 function appendNotePage() {
@@ -484,6 +639,10 @@ async function deleteNotePage(record) {
   paper.finish();
   notePages.splice(index, 1);
   note.pageIds.splice(index, 1);
+  for (const [id, group] of Object.entries(note.strokeGroups || {})) {
+    group.pageIds = group.pageIds.filter(pageId => pageId !== record.id);
+    if (!group.pageIds.length) delete note.strokeGroups[id];
+  }
   note.modified = Date.now();
   if (page === record) page = notePages[Math.min(index, notePages.length - 1)];
   settings.pageIndex = notePages.indexOf(page);
@@ -918,10 +1077,11 @@ async function duplicateNote(note) {
   paper.finish();
   const source = await readNotePages(note);
   const copies = source.map(record => ({
-    ...record, id: newId(), strokes: [...record.strokes], items: [...(record.items || [])], undo: [], redo: [],
+    ...record, id: newId(), strokes: record.strokes.map(({ group, ...stroke }) => stroke),
+    items: [...(record.items || [])], splitStrokes: undefined, undo: [], redo: [],
   }));
   const copy = {
-    ...note, id: newId(), title: `${note.title.slice(0, 113)} (copy)`,
+    ...note, id: newId(), title: `${note.title.slice(0, 113)} (copy)`, strokeGroups: undefined,
     modified: Date.now(), pageIds: copies.map(record => record.id),
   };
   notes.push(copy);
@@ -957,7 +1117,11 @@ async function deleteNote(note) {
 }
 
 function noteMenu(anchor, note) {
+  const paperMode = anchor === $("note-menu")
+    ? [{ label: "Full-Screen Paper Mode", disabled: !page, action: () => setPaperMode(true) }, null]
+    : [];
   openMenu(anchor, [
+    ...paperMode,
     { label: "Rename note", action: () => renameNote(note) },
     { label: "Duplicate note", action: () => duplicateNote(note) },
     { label: "Move to subject", action: () => moveNote(note) },
@@ -1169,6 +1333,8 @@ async function importBackup(file) {
   const importedNotes = backup.notes.map(note => ({
     ...note, id: newId(), folderId: folderIds.get(note.folderId) || null,
     pageIds: note.pageIds.map(id => pageIds.get(id)),
+    strokeGroups: note.strokeGroups && Object.fromEntries(Object.entries(note.strokeGroups)
+      .map(([id, group]) => [id, { ...group, pageIds: group.pageIds.map(pageId => pageIds.get(pageId)) }])),
   }));
   const changes = [
     ...importedFolders.map(folder => put("folders", folder)),
@@ -1233,6 +1399,11 @@ function handleKeys(event) {
   const shortcut = { p: "pen", e: "eraser", l: "lasso", s: "select" }[key];
   if (shortcut) chooseTool(shortcut);
   if (key === "escape") {
+    if (paper.fullScreen) {
+      event.preventDefault();
+      setPaperMode(false);
+      return;
+    }
     paper.cancel();
     paper.deselect();
   }
@@ -1250,6 +1421,9 @@ function connectControls() {
     setSidebar(closed);
   };
   $("sidebar-backdrop").onclick = () => setSidebar(true);
+  $("paper-mode").onclick = () => setPaperMode(!paper.fullScreen);
+  $("paper-slide").onclick = () => slidePaperToolbar($("paper-slide").getAttribute("aria-expanded") === "true");
+  $("paper-rail-exit").onclick = $("paper-corner-exit").onclick = () => setPaperMode(false);
   $("all-notes").onclick = () => selectFolder(null);
   $("new-folder").onclick = () => { if (library) void createFolder().catch(report); };
   $("new-note").onclick = $("empty-new").onclick = () => { void createNote().catch(report); };
@@ -1370,6 +1544,9 @@ function connectControls() {
     finishDialog(true);
   };
   $("dialog-input").oninput = event => event.target.setCustomValidity("");
+  for (const type of ["selectstart", "contextmenu"]) {
+    document.addEventListener(type, preventPaperSelection, { capture: true });
+  }
   document.addEventListener("keydown", handleKeys);
   document.addEventListener("keyup", event => { if (event.code === "Space") paper.space = false; });
   document.addEventListener("pointerdown", event => {

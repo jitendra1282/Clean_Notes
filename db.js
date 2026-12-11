@@ -3,7 +3,7 @@ import { PAPER_WIDTH, PAPER_HEIGHT, TEXT_SIZES } from "./attachments.js";
 const STORES = ["folders", "notes", "pages", "meta"];
 const DATABASE = `clean-notes:${new URL("./", import.meta.url).pathname}`;
 const BACKUP_FORMAT = "clean-notes";
-const BACKUP_VERSION = 2;
+const BACKUP_VERSION = 3;
 
 export const TEMPLATES = Object.freeze({
   plain: "Plain",
@@ -169,6 +169,8 @@ const isColor = color => typeof color === "string" && (color === "ink" || /^#[\d
 function isStroke(stroke) {
   return stroke && isColor(stroke.color)
     && Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 30
+    && (stroke.order === undefined || (Number.isSafeInteger(stroke.order) && stroke.order > 0))
+    && (stroke.group === undefined || (isId(stroke.group) && stroke.order !== undefined))
     && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.every(isPoint);
 }
 
@@ -197,6 +199,7 @@ function isItem(item) {
 function isHistory(history) {
   return Array.isArray(history) && history.every(action => {
     if (!action) return false;
+    if (action.target === "stroke-group") return isId(action.id);
     if (action.target === "image-layout") {
       return isId(action.id) && [action.before, action.after].every(isImageLayout);
     }
@@ -207,6 +210,25 @@ function isHistory(history) {
   });
 }
 
+const isMap = value => value && typeof value === "object" && !Array.isArray(value);
+
+function isSplitStrokeMap(record) {
+  if (record.splitStrokes === undefined) return true;
+  return isMap(record.splitStrokes) && Object.entries(record.splitStrokes).every(([id, strokes]) =>
+    isId(id) && Array.isArray(strokes) && strokes.length > 0
+    && strokes.every(stroke => isStroke(stroke) && stroke.group === id && stroke.order <= record.strokeOrder));
+}
+
+function isStrokeGroupMap(note) {
+  if (note.strokeGroups === undefined) return true;
+  return isMap(note.strokeGroups) && Object.entries(note.strokeGroups).every(([id, group]) =>
+    isId(id) && isMap(group) && Array.isArray(group.pageIds) && group.pageIds.length > 0
+    && new Set(group.pageIds).size === group.pageIds.length
+    && group.pageIds.every(id => note.pageIds.includes(id))
+    && (group.undone === undefined || typeof group.undone === "boolean")
+    && (group.discarded === undefined || typeof group.discarded === "boolean"));
+}
+
 export function parseBackup(text) {
   const invalid = () => new Error("This file is not a valid Clean Notes backup.");
   let backup;
@@ -215,7 +237,7 @@ export function parseBackup(text) {
   } catch {
     throw invalid();
   }
-  if (backup?.format !== BACKUP_FORMAT || ![1, BACKUP_VERSION].includes(backup.version)) throw invalid();
+  if (backup?.format !== BACKUP_FORMAT || ![1, 2, BACKUP_VERSION].includes(backup.version)) throw invalid();
 
   const { folders, notes, pages } = backup;
   if (!Array.isArray(folders) || !Array.isArray(notes) || !Array.isArray(pages)) throw invalid();
@@ -226,14 +248,17 @@ export function parseBackup(text) {
   if (!pages.every(page => page && isId(page.id) && isTemplate(page.template)
     && (page.items === undefined || (Array.isArray(page.items) && page.items.every(isItem)
       && new Set(page.items.map(item => item.id)).size === page.items.length))
-    && Array.isArray(page.strokes) && page.strokes.every(isStroke) && isHistory(page.undo) && isHistory(page.redo))) throw invalid();
+    && (page.strokeOrder === undefined || (Number.isSafeInteger(page.strokeOrder) && page.strokeOrder >= 0))
+    && Array.isArray(page.strokes) && page.strokes.every(isStroke) && isSplitStrokeMap(page)
+    && isHistory(page.undo) && isHistory(page.redo))) throw invalid();
   const pageIds = new Set(pages.map(page => page.id));
   if (pageIds.size !== pages.length) throw invalid();
 
   if (!notes.every(note => note && isId(note.id) && isName(note.title)
     && (note.template === undefined || isTemplate(note.template))
     && (note.folderId === null || folderIds.has(note.folderId)) && isTimestamp(note.modified)
-    && Array.isArray(note.pageIds) && note.pageIds.length && note.pageIds.every(id => pageIds.has(id)))) throw invalid();
+    && Array.isArray(note.pageIds) && note.pageIds.length && note.pageIds.every(id => pageIds.has(id))
+    && isStrokeGroupMap(note))) throw invalid();
   if (new Set(notes.map(note => note.id)).size !== notes.length) throw invalid();
   const referenced = notes.flatMap(note => note.pageIds);
   if (referenced.length !== pageIds.size || new Set(referenced).size !== pageIds.size) throw invalid();
