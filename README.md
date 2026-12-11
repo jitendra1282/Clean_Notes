@@ -4,9 +4,9 @@ Clean Notes is an offline-first iPad notebook for low-latency handwriting in lec
 
 **Current workspace:** v11 application shell · IndexedDB schema v1 · editable backup format v3
 
-[Live demo placeholder](https://username.github.io/repo-name/) · [Software requirements](docs/SRS.md) · [Architecture](docs/ARCHITECTURE.md) · [SVG diagrams](docs/diagrams/) · [Test report](testing/TEST_REPORT.md)
+[Live demo](https://jitendra1282.github.io/Clean_Notes/) · [Software requirements](docs/SRS.md) · [Architecture](docs/ARCHITECTURE.md) · [SVG diagrams](docs/diagrams/) · [Test report](testing/TEST_REPORT.md)
 
-Replace the demo template `https://<username>.github.io/<repo-name>/` with the published GitHub Pages URL. The application uses relative asset paths and scopes its service worker to the repository directory, so it can be hosted under a GitHub Pages project path.
+The application uses relative asset paths and scopes its service worker to the repository directory, so it runs under the GitHub Pages project path.
 
 ## Quick start
 
@@ -26,7 +26,7 @@ Replace the demo template `https://<username>.github.io/<repo-name>/` with the p
 
 ### Install and verify offline use on iPad
 
-1. Publish the repository root through GitHub Pages and open the resulting HTTPS URL in iPadOS Safari. Tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. [Apple's iPad web app installation guide](https://support.apple.com/en-ca/guide/ipad/ipad8f1f7a29/ipados)
+1. Open the [Clean Notes live app](https://jitendra1282.github.io/Clean_Notes/) in iPadOS Safari. Tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. [Apple's iPad web app installation guide](https://support.apple.com/en-ca/guide/ipad/ipad8f1f7a29/ipados)
 2. Launch Clean Notes from the Home Screen while online. Let the library open and the service worker populate its cache. After deploying a release, reopen the installed app if an existing window still displays the older shell.
 3. Open a sample note, write a short line, and let it save. Switch on **Airplane Mode** and confirm Wi-Fi is off. Relaunch from the Home Screen, read the existing line, add another, and reopen the note to verify offline loading and persistence.
 4. Use **Pencil only** for Pencil handwriting and single-finger scrolling. Use **Export all notes (.json)** periodically and save the file outside the app's site storage. WebKit can refuse writes or evict site data under its storage policies. [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)
