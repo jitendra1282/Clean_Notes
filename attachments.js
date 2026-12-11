@@ -2,6 +2,8 @@ export const PAPER_WIDTH = 800;
 export const PAPER_HEIGHT = 1132;
 export const TEXT_SIZES = { small: 18, medium: 24, large: 32 };
 export const TEXT_PADDING = 10;
+export const MIN_TEXT_WIDTH = 100;
+export const MIN_TEXT_HEIGHT = 44;
 export const TEXT_FAMILY = "system-ui, sans-serif";
 const MAX_IMAGE_EDGE = 1800;
 const MAX_IMAGE_BYTES = 1024 * 1024;
@@ -18,7 +20,7 @@ export function inkColor(color, theme) {
 export function textLayout(item) {
   if (textLayouts.has(item)) return textLayouts.get(item);
   measure ||= document.createElement("canvas").getContext("2d");
-  const size = TEXT_SIZES[item.size];
+  const size = item.fontSize ?? TEXT_SIZES[item.size];
   const font = `${size}px ${TEXT_FAMILY}`;
   const lineHeight = Math.ceil(size * 1.32);
   const width = item.width - 2 * TEXT_PADDING;
@@ -32,7 +34,13 @@ export function textLayout(item) {
         line += part;
         continue;
       }
-      if (line) lines.push(line);
+      if (line) {
+        lines.push(line.trimEnd());
+        if (!part.trim()) {
+          line = "";
+          continue;
+        }
+      }
       line = "";
       if (fits(part)) {
         line = part;
@@ -54,7 +62,23 @@ export function textLayout(item) {
 }
 
 export function itemHeight(item) {
-  return item.type === "text" ? textLayout(item).height : item.height;
+  if (item.type === "image") return item.height;
+  return item.height ?? Math.max(MIN_TEXT_HEIGHT, textLayout(item).height);
+}
+
+export function fitTextBox(item) {
+  let sized = { ...item, fontSize: TEXT_SIZES[item.size] };
+  let height = Math.max(item.height ?? MIN_TEXT_HEIGHT, textLayout(sized).height);
+  if (height > PAPER_HEIGHT && sized.width < PAPER_WIDTH) {
+    sized = { ...sized, width: PAPER_WIDTH };
+    height = Math.max(item.height ?? MIN_TEXT_HEIGHT, textLayout(sized).height);
+  }
+  if (height > PAPER_HEIGHT) return null;
+  return {
+    ...sized, height,
+    x: Math.min(sized.x ?? 0, PAPER_WIDTH - sized.width),
+    y: Math.min(sized.y ?? 0, PAPER_HEIGHT - height),
+  };
 }
 
 export async function loadImage(src) {
@@ -138,12 +162,17 @@ export async function drawItems(ctx, items, theme) {
       ctx.drawImage(image, item.x, item.y, item.width, item.height);
     } else {
       const { lines, font, lineHeight } = textLayout(item);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(item.x, item.y, item.width, itemHeight(item));
+      ctx.clip();
       ctx.font = font;
       ctx.fillStyle = inkColor(item.color, theme);
       ctx.textBaseline = "middle";
       for (const [index, line] of lines.entries()) {
         ctx.fillText(line, item.x + TEXT_PADDING, item.y + TEXT_PADDING + (index + .5) * lineHeight);
       }
+      ctx.restore();
     }
   }
 }

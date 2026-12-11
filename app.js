@@ -2,7 +2,7 @@ import {
   DEFAULT_SETTINGS, Library, TEMPLATES, makeBackup, newId, newPage, parseBackup, put, remove,
 } from "./db.js";
 import { MAX_ZOOM, MIN_ZOOM, PaperCanvas, renderPageImage } from "./canvas.js";
-import { PAPER_HEIGHT, PAPER_WIDTH, clipboardImage, compressImage, itemHeight } from "./attachments.js";
+import { PAPER_HEIGHT, PAPER_WIDTH, clipboardImage, compressImage, fitTextBox, itemHeight } from "./attachments.js";
 import { createNotePDF } from "./pdf.js";
 import { starterLibrary } from "./starter.js";
 
@@ -45,6 +45,9 @@ const paper = new PaperCanvas($("viewport"), {
   edit: editStrokes,
   focus: focusPage,
   deleteButton: pageDeleteButton,
+  moveIcon: () => icon("move"),
+  changeText: changeTextBox,
+  textOverflow: () => toast("This text is too long for one page. Shorten it or choose a smaller font."),
   moveItem,
   zoom: factor => {
     $("zoom").querySelector("span").textContent = `${Math.round(factor * 100)}%`;
@@ -196,6 +199,8 @@ function renderPageControls() {
   pageSelect.value = index;
   $("previous-page").disabled = index === 0;
   $("next-page").disabled = index === total - 1;
+  $("delete-current-page").disabled = total <= 1;
+  $("delete-current-page").title = total > 1 ? "Delete current page" : "Keep at least one page";
   $("template-label").textContent = TEMPLATES[page.template];
   $("templates").setAttribute("aria-label", `Paper template: ${TEMPLATES[page.template]}`);
   $("templates").title = TEMPLATES[page.template];
@@ -232,6 +237,7 @@ function showEmpty(title = "Select a note", message = "Open a note from the side
 }
 
 async function openNote(note, index = 0, loadedPages = null) {
+  if (!paper.finishText()) return;
   paper.finish();
   const request = ++pageRequest;
   openingPages = null;
@@ -298,7 +304,7 @@ function focusPage(record) {
 }
 
 function changePage(index) {
-  if (!page || !notePages[index]) return;
+  if (!page || !notePages[index] || !paper.finishText()) return;
   paper.finish();
   paper.select(null);
   paper.goTo(index);
@@ -369,7 +375,8 @@ function updateImageLayout(record, id, layout) {
 }
 
 function moveItem(record, before, after) {
-  if (before.x === after.x && before.y === after.y && before.width === after.width) return;
+  if (before.x === after.x && before.y === after.y && before.width === after.width
+    && itemHeight(before) === itemHeight(after)) return;
   if (before.type === "text") {
     editItems(activeNote, record, [after], [before]);
     return;
@@ -380,6 +387,7 @@ function moveItem(record, before, after) {
 }
 
 function historyStep(undoing) {
+  if (!paper.finishText()) return;
   paper.finish();
   if (!page) return;
   const source = undoing ? page.undo : page.redo;
@@ -409,7 +417,7 @@ function addBlankPage(note, template) {
 }
 
 function appendNotePage() {
-  if (!page || !activeNote) return;
+  if (!page || !activeNote || !paper.finishText()) return;
   paper.finish();
   const template = activeNote.template ?? notePages.at(-1).template;
   const record = addBlankPage(activeNote, template);
@@ -431,7 +439,7 @@ function pageDeleteButton(record) {
 async function deleteNotePage(record) {
   const note = activeNote;
   const originalIndex = notePages.indexOf(record);
-  if (originalIndex < 0 || notePages.length <= 1) return;
+  if (originalIndex < 0 || notePages.length <= 1 || !paper.finishText()) return;
   paper.stopZoom();
   paper.finish();
   const confirmed = await ask({
@@ -502,50 +510,40 @@ async function insertImages(target, files) {
   if (failed) toast(failed === 1 ? "One image could not be opened." : `${failed} images could not be opened.`);
 }
 
-function makeTextBox(text, size, ink, width = 360) {
-  let item = { type: "text", text, size, color: ink, width };
-  if (itemHeight(item) > PAPER_HEIGHT) item = { ...item, width: PAPER_WIDTH - 64 };
-  return itemHeight(item) <= PAPER_HEIGHT ? item : null;
+function makeTextBox(text, size, ink) {
+  return fitTextBox({ type: "text", text, size, color: ink, width: 360 });
 }
 
-function openTextEditor(item = null, draft = "") {
-  const target = attachmentTarget(item ? paper.selectedPage : page);
-  if (!target) return;
+function openTextEditor(draft = "") {
+  const target = attachmentTarget();
+  if (!target || !paper.finishText()) return;
   paper.finish();
-  textEditor = { target, item };
-  $("text-dialog-title").textContent = item ? "Edit text box" : "New text box";
+  textEditor = target;
   const input = $("text-value");
   input.setCustomValidity("");
-  input.value = item?.text ?? draft;
-  $("text-size").value = item?.size ?? "medium";
+  input.value = draft;
+  $("text-size").value = "medium";
   $("text-dialog").showModal();
   input.focus();
 }
 
 function saveText(event) {
   event.preventDefault();
-  const { target, item } = textEditor;
   const input = $("text-value");
   const text = input.value;
-  const size = $("text-size").value;
-  const next = makeTextBox(text, size, item?.color ?? target.color, item?.width);
-  if (!text.trim() || !next) {
-    input.setCustomValidity(next ? "Enter text for this box." : "This text does not fit on one page. Use a smaller font or shorten the text.");
+  const item = makeTextBox(text, $("text-size").value, textEditor.color);
+  if (!text.trim() || !item) {
+    input.setCustomValidity(item ? "Enter text for this box." : "This text does not fit on one page. Use a smaller font or shorten the text.");
     input.reportValidity();
     return;
   }
   $("text-dialog").close();
-  if (item) {
-    if (text === item.text && size === item.size) return;
-    const record = activeNote === target.note && notePages.find(entry => entry.id === target.pageId);
-    if (!record?.items.some(entry => entry.id === item.id)) return;
-    const placed = positionAttachment(next, item.y, item.x);
-    const updated = { ...placed, id: item.id };
-    editItems(activeNote, record, [updated], [item]);
-    paper.select(record, updated);
-  } else {
-    void insertItems(target, [positionAttachment(next, target.y)]).catch(report);
-  }
+  void insertItems(textEditor, [positionAttachment(item, textEditor.y)]).catch(report);
+}
+
+function changeTextBox(record, before, after) {
+  if (!notePages.includes(record) || !record.items.some(item => item.id === before.id)) return;
+  editItems(activeNote, record, [after], [before]);
 }
 
 function showTextTools() {
@@ -557,6 +555,7 @@ function showTextTools() {
 }
 
 function copyItem() {
+  if (!paper.finishText()) return;
   const item = paper.selectedItem;
   if (!item) return;
   internalClipboard = { ...item };
@@ -584,7 +583,7 @@ async function pasteText(target, text, copied) {
   const item = makeTextBox(text, "medium", target.color);
   if (item) return pasteItem(target, item);
   if (activeNote === target.note && page?.id === target.pageId) {
-    openTextEditor(null, text);
+    openTextEditor(text);
     toast("Choose a smaller font or shorten the text to fit one page.");
   }
 }
@@ -597,6 +596,7 @@ async function sameImage(first, second) {
 }
 
 async function pasteFromClipboard(useInternal = false) {
+  if (!paper.finishText()) return;
   paper.finish();
   const target = attachmentTarget(useInternal && paper.selectedPage ? paper.selectedPage : page);
   if (!target) return;
@@ -654,6 +654,7 @@ function handlePaste(event) {
 }
 
 function duplicateItem() {
+  if (!paper.finishText()) return;
   const item = paper.selectedItem;
   if (!item) return;
   const x = item.x + item.width + 20 <= PAPER_WIDTH ? item.x + 20 : Math.max(0, item.x - 20);
@@ -665,6 +666,7 @@ function duplicateItem() {
 }
 
 function deleteItem() {
+  if (!paper.finishText()) return;
   const item = paper.selectedItem;
   if (item) {
     const record = paper.selectedPage;
@@ -1206,6 +1208,7 @@ function connectControls() {
   $("next-page").onclick = () => changePage(settings.pageIndex + 1);
   $("page-select").onchange = event => changePage(Number(event.target.value));
   $("new-page").onclick = $("add-page").onclick = appendNotePage;
+  $("delete-current-page").onclick = () => { if (page) void deleteNotePage(page).catch(report); };
   $("templates").onclick = templateMenu;
   $("undo").onclick = () => historyStep(true);
   $("redo").onclick = () => historyStep(false);
@@ -1264,7 +1267,14 @@ function connectControls() {
   $("text-value").oninput = () => $("text-value").setCustomValidity("");
   $("text-size").onchange = () => $("text-value").setCustomValidity("");
   $("text-cancel").onclick = () => $("text-dialog").close();
-  $("edit-text").onclick = () => openTextEditor(paper.selectedItem);
+  $("edit-text").onclick = () => {
+    if (paper.editing) paper.finishText();
+    else paper.startText();
+  };
+  for (const button of $("item-font-sizes").children) {
+    button.onpointerdown = event => { if (paper.editing) event.preventDefault(); };
+    button.onclick = () => paper.changeTextSize(button.dataset.textSize);
+  }
   $("copy-item").onclick = copyItem;
   $("paste-item").onclick = () => { void pasteFromClipboard(true).catch(report); };
   $("duplicate-item").onclick = duplicateItem;
@@ -1311,7 +1321,10 @@ function connectControls() {
   window.addEventListener("blur", () => { paper.space = false; });
   window.addEventListener("online", () => { void library?.flush(); });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) paper.finish();
+    if (document.hidden) {
+      paper.finishText();
+      paper.finish();
+    }
     void library?.flush();
   });
   $("sidebar").addEventListener("scroll", () => closeMenu(), true);

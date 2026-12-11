@@ -186,8 +186,9 @@ function isImageLayout(item) {
 function isItem(item) {
   if (!isPosition(item) || !isId(item.id)) return false;
   if (item.type === "text") {
-    return typeof item.text === "string" && item.text.length > 0
-      && Object.hasOwn(TEXT_SIZES, item.size) && isColor(item.color);
+    return typeof item.text === "string" && Object.hasOwn(TEXT_SIZES, item.size) && isColor(item.color)
+      && (item.fontSize === undefined || item.fontSize === TEXT_SIZES[item.size])
+      && (item.height === undefined || isImageLayout(item));
   }
   return item.type === "image" && isImageLayout(item) && typeof item.src === "string"
     && item.src.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(item.src);

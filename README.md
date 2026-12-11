@@ -4,10 +4,11 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 
 ## Versions
 
-**Current version in this checkout is v3.**
+**Current version in this checkout is v4.**
 
 | Version | Changes | Source archive |
 | --- | --- | --- |
+| [v4](https://github.com/jitendra1282/Clean_Notes/tree/v4) | Drag and resize text boxes, edit inline, change font size from the selection bar, and delete pages from the footer. | [Download v4 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v4.zip) |
 | [v3](https://github.com/jitendra1282/Clean_Notes/tree/v3) | Append a blank page when content is added to the last page, delete individual pages, zoom with buttons, and refit on rotation. | [Download v3 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v3.zip) |
 | [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
 | [v1](https://github.com/jitendra1282/Clean_Notes/tree/v1) | Offline handwriting, stroke eraser, circle-to-erase, subjects, paper templates, dark study mode, and local backups. | [Download v1 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v1.zip) |
@@ -20,7 +21,7 @@ From the repository root, serve the files with any static HTTP server. For examp
 
 ## GitHub Pages and iPad installation
 
-1. Push the root files to your repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select the branch and **/(root)**.
+1. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select the branch and **/(root)**.
 2. In Safari on iPad, open the published GitHub Pages URL. Choose **Share → Add to Home Screen** and open Clean Notes from the icon.
 3. Open the installed app while online so it can cache its files. Once the first load finishes, it can reopen and edit notes offline.
 
@@ -31,11 +32,11 @@ The app requests persistent storage at startup. The browser decides whether to g
 - Use the sidebar to create subjects, search note titles, and manage notes. Each row’s **⋯** button opens its actions. Deleting a subject moves its notes to **Unfiled**. Deleting a note removes its pages.
 - Use the pen, stroke eraser, or circle-to-erase tool. The lasso erases each stroke with a sampled point inside the loop. Use **Undo** and **Redo** on each page to recover edits, including a clear.
 - Turn on **Pencil only** to write with Apple Pencil and scroll with one finger. Pan and pinch with two fingers in either mode. Use the floating **−** and **+** buttons to zoom from 50% to 300%, or tap the percentage to return to fit width at 100%. The pages refit when the device rotates, and the sidebar collapses in narrow portrait layouts. On a desktop, scroll or hold **Space** while dragging to pan, and use **Ctrl/⌘ + wheel** to zoom.
-- Scroll through all pages in a note. Finishing a pen stroke or adding an image or text box on the last page creates one blank page with the same paper template. Use **Add Page** below the stack or **New page** in the footer to add one directly. To remove a page, tap the trash icon beside its page number and confirm. Every note keeps at least one page. The footer lets you jump to a page or switch between light and dark paper.
+- Scroll through all pages in a note. Finishing a pen stroke or adding an image or text box on the last page creates one blank page with the same paper template. Use **Add Page** below the stack or **New page** in the footer to add one directly. To remove a page, tap the trash icon beside its page number or in the footer and confirm. Every note keeps at least one page. The footer lets you jump to a page or switch between light and dark paper.
 - Use **Insert Image** to attach photos or files. Use **Text / Paste** to create a text box or paste from the system clipboard. You can also use the system Paste command directly on a page. The current ink color applies to new text boxes, and text boxes have three font sizes.
-- Select a text box to move it, edit its text, or change its font size. You can copy, paste, duplicate, or delete selected attachments.
+- Tap a text box to select it, then drag its top handle or border to move it. Resize with the right, bottom, or bottom-right handles. Double-tap the box or choose **Edit** to type on the page. The box grows as you add lines, and tapping outside saves the edit. Use **S**, **M**, or **L** to change the font size.
 - Use the pointer tool to select or drag an image, or tap it with a finger in Pencil only mode. Drag an image corner to resize it. Use the selected item’s actions to copy, paste, duplicate, or delete it. Pen and eraser tools work above the attachments.
 - Use **Share** for a single PDF of the entire note, including the paper, attachments, and handwriting. The app opens the device share sheet when file sharing is supported and downloads the PDF otherwise. **Export** still offers the browser’s print dialog and PNG exports, including a ZIP for multiple pages. PDFs use light paper and PNG exports use the current paper theme.
 - Select **Export all notes (.json)** to save folders, notes, pages, attachments, and per-page undo and redo history. **Import notes (.json)** adds copies to the current library.
 
-All app assets resolve relative to the deployment directory. When updating cached assets in a deployment, increment the cache version in `service-worker.js`. The new version takes over after the old app windows close.
+The service worker downloads an update when Clean Notes opens online. Close any windows using the old version, then reopen Clean Notes to use the update. Notes stay in IndexedDB on the same site.
