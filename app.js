@@ -2,6 +2,8 @@ import {
   DEFAULT_SETTINGS, Library, TEMPLATES, makeBackup, newId, newPage, parseBackup, put, remove,
 } from "./db.js";
 import { PaperCanvas, renderPageImage } from "./canvas.js";
+import { PAPER_HEIGHT, PAPER_WIDTH, clipboardImage, compressImage, itemHeight } from "./attachments.js";
+import { createNotePDF } from "./pdf.js";
 import { starterLibrary } from "./starter.js";
 
 const $ = id => document.getElementById(id);
@@ -20,6 +22,7 @@ let folders = [];
 let notes = [];
 let activeNote = null;
 let page = null;
+let notePages = [];
 let pageRequest = 0;
 let tool = "pen";
 let color = "ink";
@@ -27,10 +30,19 @@ let width = 1;
 let menuAnchor = null;
 let toastTimer;
 let printURLs = [];
+let internalClipboard;
+let clipboardPNG;
+let imageTarget;
+let shareFile;
+let preparingShare = false;
+let textEditor;
 let sidebarClosed = SMALL_SCREEN.matches;
 
 const paper = new PaperCanvas($("viewport"), {
   edit: editStrokes,
+  focus: focusPage,
+  append: () => appendNotePage(false),
+  moveItem,
   zoom: factor => { $("zoom").querySelector("span").textContent = `${Math.round(factor * 100)}%`; },
 });
 
@@ -160,6 +172,7 @@ function renderHeader() {
   $("crumb-folder").hidden = $("crumb-arrow").hidden = !activeNote;
   $("crumb-folder").textContent = activeNote ? folderName(activeNote.folderId) : "";
   $("note-menu").disabled = !activeNote;
+  $("share").disabled = !page || preparingShare;
   $("pencil-only").setAttribute("aria-checked", String(settings.pencil));
   document.title = activeNote ? `${activeNote.title} · Clean Notes` : "Clean Notes";
 }
@@ -211,37 +224,41 @@ function showEmpty(title = "Select a note", message = "Open a note from the side
   $("empty-new").hidden = !library;
 }
 
-async function openNote(note, index = 0, loadedPage = null) {
+async function openNote(note, index = 0, loadedPages = null) {
   paper.finish();
   const request = ++pageRequest;
   activeNote = note;
   page = null;
+  notePages = [];
   settings.noteId = note?.id || null;
   settings.pageIndex = note ? Math.max(0, Math.min(index, note.pageIds.length - 1)) : 0;
+  const initialIndex = settings.pageIndex;
   renderHeader();
   renderLibrary();
 
   if (!note) {
-    paper.showPage(null, false);
+    paper.showPages([]);
     showEmpty();
     saveSelection();
     return;
   }
-  if (!loadedPage) showEmpty("Opening page…", "");
+  if (!loadedPages) showEmpty("Opening note…", "");
   try {
-    const record = loadedPage || await library.read("pages", note.pageIds[settings.pageIndex]);
+    const records = loadedPages || await readNotePages(note);
     if (request !== pageRequest) return;
-    if (!record) throw new Error("The selected page could not be found.");
-    page = record;
+    notePages = records;
+    for (const record of records) record.items ??= [];
+    page = records[initialIndex];
     $("empty-workspace").hidden = true;
     $("editor").hidden = false;
-    paper.showPage(page);
+    paper.showPages(records, initialIndex);
+    renderHeader();
     renderPageControls();
     saveSelection();
   } catch (error) {
     if (request !== pageRequest) return;
-    paper.showPage(null, false);
-    showEmpty("Could not open this page", error.message);
+    paper.showPages([]);
+    showEmpty("Could not open this note", error.message);
     report(error);
   }
 }
@@ -258,41 +275,92 @@ function selectFolder(id) {
   }
 }
 
-function changePage(index) {
-  if (!page || !activeNote || index === settings.pageIndex || index < 0 || index >= activeNote.pageIds.length) return;
-  void openNote(activeNote, index);
-}
-
-function registerActivity(appendedStroke) {
-  const top = matchingNotes()[0];
-  activeNote.modified = Date.now();
-  library.save([put("pages", page), put("notes", activeNote)]);
-  paper.updatePage(page, appendedStroke);
+function focusPage(record) {
+  const index = notePages.indexOf(record);
+  if (index < 0 || record === page) return;
+  page = record;
+  settings.pageIndex = index;
   renderPageControls();
-  if (top?.id !== activeNote.id) renderLibrary();
+  saveSelection();
 }
 
-function applyHistory(strokes, insert, deleted) {
-  for (let index = deleted.length - 1; index >= 0; index--) strokes.splice(deleted[index].index, 1);
-  for (const entry of insert) strokes.splice(entry.index, 0, entry.stroke);
+function changePage(index) {
+  if (!page || !notePages[index]) return;
+  paper.finish();
+  paper.select(null);
+  paper.goTo(index);
 }
 
-function editStrokes(stroke, removed, hideSidebar = true) {
-  if (!page) return;
+function registerActivity(note, record, appendedStroke) {
+  const top = matchingNotes()[0];
+  note.modified = Date.now();
+  library.save([put("pages", record), put("notes", note)]);
+  if (note === activeNote) {
+    paper.updatePage(record, appendedStroke);
+    if (record === page) renderPageControls();
+  }
+  if (top?.id !== note.id) renderLibrary();
+}
+
+function applyHistory(entries, insert, deleted) {
+  for (let index = deleted.length - 1; index >= 0; index--) entries.splice(deleted[index].index, 1);
+  for (const entry of insert) entries.splice(entry.index, 0, entry.stroke ?? entry.item);
+}
+
+function saveEdit(note, record, action, appendedStroke) {
+  record.undo.push(action);
+  if (record.undo.length > HISTORY_LIMIT) record.undo.shift();
+  record.redo = [];
+  registerActivity(note, record, appendedStroke);
+}
+
+function editStrokes(record, stroke, removed) {
   const deleted = [];
   if (removed.size) {
-    page.strokes.forEach((entry, index) => {
+    record.strokes.forEach((entry, index) => {
       if (removed.has(entry)) deleted.push({ index, stroke: entry });
     });
   }
   if (!stroke && !deleted.length) return;
-  const added = stroke ? [{ index: page.strokes.length - deleted.length, stroke }] : [];
-  applyHistory(page.strokes, added, deleted);
-  page.undo.push({ added, removed: deleted });
-  if (page.undo.length > HISTORY_LIMIT) page.undo.shift();
-  page.redo = [];
-  registerActivity(stroke);
-  if (hideSidebar && !sidebarClosed) setSidebar(true);
+  const added = stroke ? [{ index: record.strokes.length - deleted.length, stroke }] : [];
+  applyHistory(record.strokes, added, deleted);
+  saveEdit(activeNote, record, { added, removed: deleted }, stroke);
+}
+
+function editItems(note, record, items, removals = []) {
+  const ids = new Set(removals.map(item => item.id));
+  const removed = [];
+  record.items.forEach((item, index) => {
+    if (ids.has(item.id)) removed.push({ index, item });
+  });
+  if (!items.length && !removed.length) return;
+  const first = removed[0]?.index ?? record.items.length;
+  const added = items.map((item, index) => ({ index: first + index, item }));
+  record.items = [...record.items];
+  applyHistory(record.items, added, removed);
+  saveEdit(note, record, { target: "items", added, removed });
+}
+
+function imageLayout(item) {
+  const { x, y, width, height } = item;
+  return { x, y, width, height };
+}
+
+function updateImageLayout(record, id, layout) {
+  const geometry = imageLayout(layout);
+  record.items = record.items.map(item =>
+    item.id === id && item.type === "image" ? { ...item, ...geometry } : item);
+}
+
+function moveItem(record, before, after) {
+  if (before.x === after.x && before.y === after.y && before.width === after.width) return;
+  if (before.type === "text") {
+    editItems(activeNote, record, [after], [before]);
+    return;
+  }
+  const layout = imageLayout(after);
+  updateImageLayout(record, before.id, layout);
+  saveEdit(activeNote, record, { target: "image-layout", id: before.id, before: imageLayout(before), after: layout });
 }
 
 function historyStep(undoing) {
@@ -302,20 +370,249 @@ function historyStep(undoing) {
   const target = undoing ? page.redo : page.undo;
   const action = source.pop();
   if (!action) return;
-  if (undoing) applyHistory(page.strokes, action.removed, action.added);
-  else applyHistory(page.strokes, action.added, action.removed);
+  if (action.target === "image-layout") {
+    updateImageLayout(page, action.id, undoing ? action.before : action.after);
+  } else {
+    const { added, removed } = action;
+    const entries = action.target === "items" ? (page.items = [...page.items]) : page.strokes;
+    if (undoing) applyHistory(entries, removed, added);
+    else applyHistory(entries, added, removed);
+  }
   target.push(action);
-  registerActivity();
+  registerActivity(activeNote, page);
 }
 
-function newNotePage() {
-  if (!page || !activeNote) return;
-  paper.finish();
-  const record = newPage(settings.template);
+function appendNotePage(navigate) {
+  if (!page || !activeNote || paper.active || paper.drag) return;
+  const template = activeNote.template ?? notePages.at(-1).template;
+  const record = newPage(template);
   activeNote.pageIds.push(record.id);
+  notePages.push(record);
   activeNote.modified = Date.now();
   library.save([put("pages", record), put("notes", activeNote)]);
-  void openNote(activeNote, activeNote.pageIds.length - 1, record);
+  paper.appendPage(record);
+  renderLibrary();
+  renderPageControls();
+  if (navigate) changePage(notePages.length - 1);
+}
+
+function attachmentTarget(record = page) {
+  if (!record) return null;
+  return { note: activeNote, pageId: record.id, y: paper.insertionY(record), color };
+}
+
+async function insertItems(target, items) {
+  if (!target || !items.length) return;
+  const { note, pageId } = target;
+  const current = () => activeNote === note && notePages.find(record => record.id === pageId);
+  const record = current() || await library.read("pages", pageId);
+  if (!record || !notes.includes(note)) return;
+  const destination = current() || record;
+  destination.items ??= [];
+  editItems(note, destination, items);
+  if (current() && page === destination && !paper.active && !paper.drag) {
+    paper.select(destination, items.at(-1));
+  }
+}
+
+function positionAttachment(item, y, x = 32) {
+  return {
+    ...item,
+    id: newId(),
+    x: Math.min(x, PAPER_WIDTH - item.width),
+    y: Math.max(0, Math.min(y, PAPER_HEIGHT - itemHeight(item))),
+  };
+}
+
+async function insertImages(target, files) {
+  if (!target) return;
+  const images = [];
+  let failed = 0;
+  for (const file of files) {
+    try {
+      const { src, ratio } = await compressImage(file);
+      const width = Math.min(580, 640 * ratio);
+      const item = { type: "image", src, width, height: width / ratio };
+      const offset = images.length % 7 * 24;
+      images.push(positionAttachment(item, target.y + offset, 32 + offset));
+    } catch (error) {
+      console.error(error);
+      failed++;
+    }
+  }
+  await insertItems(target, images);
+  if (failed) toast(failed === 1 ? "One image could not be opened." : `${failed} images could not be opened.`);
+}
+
+function makeTextBox(text, size, ink, width = 360) {
+  let item = { type: "text", text, size, color: ink, width };
+  if (itemHeight(item) > PAPER_HEIGHT) item = { ...item, width: PAPER_WIDTH - 64 };
+  return itemHeight(item) <= PAPER_HEIGHT ? item : null;
+}
+
+function openTextEditor(item = null, draft = "") {
+  const target = attachmentTarget(item ? paper.selectedPage : page);
+  if (!target) return;
+  paper.finish();
+  textEditor = { target, item };
+  $("text-dialog-title").textContent = item ? "Edit text box" : "New text box";
+  const input = $("text-value");
+  input.setCustomValidity("");
+  input.value = item?.text ?? draft;
+  $("text-size").value = item?.size ?? "medium";
+  $("text-dialog").showModal();
+  input.focus();
+}
+
+function saveText(event) {
+  event.preventDefault();
+  const { target, item } = textEditor;
+  const input = $("text-value");
+  const text = input.value;
+  const size = $("text-size").value;
+  const next = makeTextBox(text, size, item?.color ?? target.color, item?.width);
+  if (!text.trim() || !next) {
+    input.setCustomValidity(next ? "Enter text for this box." : "This text does not fit on one page. Use a smaller font or shorten the text.");
+    input.reportValidity();
+    return;
+  }
+  $("text-dialog").close();
+  if (item) {
+    if (text === item.text && size === item.size) return;
+    const record = activeNote === target.note && notePages.find(entry => entry.id === target.pageId);
+    if (!record?.items.some(entry => entry.id === item.id)) return;
+    const placed = positionAttachment(next, item.y, item.x);
+    const updated = { ...placed, id: item.id };
+    editItems(activeNote, record, [updated], [item]);
+    paper.select(record, updated);
+  } else {
+    void insertItems(target, [positionAttachment(next, target.y)]).catch(report);
+  }
+}
+
+function showTextTools() {
+  if (!page) return;
+  openMenu($("text-tool"), [
+    { label: "New text box…", action: () => openTextEditor() },
+    { label: "Paste text or image", action: pasteFromClipboard },
+  ]);
+}
+
+function copyItem() {
+  const item = paper.selectedItem;
+  if (!item) return;
+  internalClipboard = { ...item };
+  clipboardPNG = null;
+  if (item.type === "text") navigator.clipboard?.writeText?.(item.text).catch(() => {});
+  else if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
+    clipboardPNG = clipboardImage(item);
+    try {
+      navigator.clipboard.write([new ClipboardItem({ "image/png": clipboardPNG })]).catch(() => {});
+    } catch {
+      // Safari can reject ClipboardItem creation. The internal copy is still available.
+    }
+    clipboardPNG.catch(() => {});
+  }
+  toast(item.type === "text" ? "Text box copied" : "Image copied");
+}
+
+function pasteItem(target, item) {
+  return insertItems(target, [positionAttachment(item, target.y)]);
+}
+
+async function pasteText(target, text, copied) {
+  if (!text.trim() || !target) return;
+  if (copied?.type === "text" && copied.text === text) return pasteItem(target, copied);
+  const item = makeTextBox(text, "medium", target.color);
+  if (item) return pasteItem(target, item);
+  if (activeNote === target.note && page?.id === target.pageId) {
+    openTextEditor(null, text);
+    toast("Choose a smaller font or shorten the text to fit one page.");
+  }
+}
+
+async function sameImage(first, second) {
+  if (!first || first.size !== second.size) return false;
+  const a = new Uint8Array(await first.arrayBuffer());
+  const b = new Uint8Array(await second.arrayBuffer());
+  return a.every((byte, index) => byte === b[index]);
+}
+
+async function pasteFromClipboard(useInternal = false) {
+  paper.finish();
+  const target = attachmentTarget(useInternal && paper.selectedPage ? paper.selectedPage : page);
+  if (!target) return;
+  const copied = internalClipboard;
+  if (useInternal && copied) return pasteItem(target, copied);
+  const png = clipboardPNG;
+  const clipboard = navigator.clipboard;
+  let data;
+  try {
+    if (clipboard?.read) {
+      for (const item of await clipboard.read()) {
+        const type = item.types.find(type => type.startsWith("image/"));
+        if (type) {
+          data = await item.getType(type);
+          break;
+        }
+        if (!data && item.types.includes("text/plain")) data = await (await item.getType("text/plain")).text();
+      }
+    } else if (clipboard?.readText) {
+      data = await clipboard.readText();
+    }
+  } catch {
+    // The internal clipboard remains available when the browser denies access.
+  }
+  if (data instanceof Blob) {
+    const encoded = await png?.catch(() => null);
+    if (copied?.type === "image" && await sameImage(encoded, data)) return pasteItem(target, copied);
+    return insertImages(target, [data]);
+  }
+  if (data?.trim()) return pasteText(target, data, copied);
+  if (copied) return pasteItem(target, copied);
+  toast("Use the system Paste command to insert text or an image.");
+}
+
+function handlePaste(event) {
+  if (!page || document.querySelector("dialog[open]") || event.target.closest("input, textarea, select, [contenteditable]")) return;
+  const data = event.clipboardData;
+  if (!data) return;
+  const images = [...data.files].filter(file => file.type.startsWith("image/"));
+  if (!images.length) {
+    for (const item of data.items || []) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) images.push(file);
+      }
+    }
+  }
+  const text = data.getData("text/plain");
+  if (!images.length && !text.trim()) return;
+  event.preventDefault();
+  paper.finish();
+  const target = attachmentTarget();
+  if (images.length) void insertImages(target, images).catch(report);
+  else void pasteText(target, text, internalClipboard).catch(report);
+}
+
+function duplicateItem() {
+  const item = paper.selectedItem;
+  if (!item) return;
+  const x = item.x + item.width + 20 <= PAPER_WIDTH ? item.x + 20 : Math.max(0, item.x - 20);
+  const y = item.y + itemHeight(item) + 20 <= PAPER_HEIGHT ? item.y + 20 : Math.max(0, item.y - 20);
+  const copy = positionAttachment(item, y, x);
+  const record = paper.selectedPage;
+  editItems(activeNote, record, [copy]);
+  paper.select(record, copy);
+}
+
+function deleteItem() {
+  const item = paper.selectedItem;
+  if (item) {
+    const record = paper.selectedPage;
+    focusPage(record);
+    editItems(activeNote, record, [], [item]);
+  }
 }
 
 function closeMenu(returnFocus = false) {
@@ -345,7 +642,11 @@ function openMenu(anchor, items, above = false) {
     if (item.checked) button.append(icon("check"));
     button.onclick = () => {
       closeMenu(true);
-      Promise.resolve().then(item.action).catch(report);
+      try {
+        Promise.resolve(item.action()).catch(report);
+      } catch (error) {
+        report(error);
+      }
     };
     return button;
   }));
@@ -454,13 +755,16 @@ async function createNote() {
   });
   if (!result) return;
   const record = newPage(settings.template);
-  const note = { id: newId(), title: result.text, folderId: result.choice, pageIds: [record.id], modified: Date.now() };
+  const note = {
+    id: newId(), title: result.text, folderId: result.choice, template: record.template,
+    pageIds: [record.id], modified: Date.now(),
+  };
   notes.push(note);
   library.save([put("notes", note), put("pages", record)]);
   $("search").value = "";
   if (settings.folderId) settings.folderId = note.folderId;
   if (SMALL_SCREEN.matches) setSidebar(true);
-  void openNote(note, 0, record);
+  void openNote(note, 0, [record]);
 }
 
 async function renameNote(note) {
@@ -474,19 +778,20 @@ async function renameNote(note) {
 }
 
 async function readNotePages(note) {
-  const result = [];
-  for (const id of note.pageIds) {
+  if (note === activeNote && notePages.length) return [...notePages];
+  return Promise.all(note.pageIds.map(async id => {
     const record = await library.read("pages", id);
     if (!record) throw new Error("A page is missing from this note.");
-    result.push(record);
-  }
-  return result;
+    return record;
+  }));
 }
 
 async function duplicateNote(note) {
   paper.finish();
   const source = await readNotePages(note);
-  const copies = source.map(record => ({ ...record, id: newId(), strokes: [...record.strokes], undo: [], redo: [] }));
+  const copies = source.map(record => ({
+    ...record, id: newId(), strokes: [...record.strokes], items: [...(record.items || [])], undo: [], redo: [],
+  }));
   const copy = {
     ...note, id: newId(), title: `${note.title.slice(0, 113)} (copy)`,
     modified: Date.now(), pageIds: copies.map(record => record.id),
@@ -495,7 +800,7 @@ async function duplicateNote(note) {
   library.save([put("notes", copy), ...copies.map(record => put("pages", record))]);
   $("search").value = "";
   if (settings.folderId) settings.folderId = copy.folderId;
-  void openNote(copy, 0, copies[0]);
+  void openNote(copy, 0, copies);
   toast("Note duplicated");
 }
 
@@ -540,28 +845,29 @@ function templateMenu() {
       label, checked: id === page.template, action: () => {
         paper.finish();
         if (!page || page.template === id) return;
-        page.template = id;
-        registerActivity();
+        page.template = activeNote.template = id;
+        registerActivity(activeNote, page);
       },
     })),
     null,
     { label: "Set default template…", action: async () => {
+      const note = activeNote;
       const result = await ask({
         title: "Default paper template", message: "Applies to new pages and notes.",
         choices: Object.entries(TEMPLATES).map(([id, name]) => ({ id, name })),
-        selected: settings.template, choiceLabel: "Paper template",
+        selected: note.template ?? notePages.at(-1).template, choiceLabel: "Paper template",
       });
       if (!result) return;
-      settings.template = result.choice;
-      saveSelection();
+      settings.template = note.template = result.choice;
+      saveSelection([put("notes", note)]);
     } },
   ], true);
 }
 
 async function clearPage() {
   const current = page;
-  const result = await ask({ title: "Clear this page?", message: "You can restore the strokes with Undo.", action: "Clear page", danger: true });
-  if (result && page === current) editStrokes(null, new Set(page.strokes), false);
+  const result = await ask({ title: "Clear ink on this page?", message: "You can restore the strokes with Undo.", action: "Clear ink", danger: true });
+  if (result && page === current) editStrokes(page, null, new Set(page.strokes));
 }
 
 function safeFilename(name) {
@@ -577,6 +883,51 @@ function download(blob, name) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+async function sharePrepared(prepared, retry = false) {
+  try {
+    await navigator.share({ files: [prepared.file], title: prepared.title });
+    $("share-dialog").close();
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    if (!retry && error.name === "NotAllowedError") {
+      shareFile = prepared;
+      $("share-dialog").showModal();
+    } else {
+      $("share-dialog").close();
+      download(prepared.file, prepared.file.name);
+    }
+  }
+}
+
+async function shareNote() {
+  const note = activeNote;
+  if (!page || preparingShare) return;
+  paper.finish();
+  preparingShare = true;
+  $("share").disabled = true;
+  $("share").querySelector("span").textContent = "Preparing…";
+  try {
+    const title = note.title;
+    const records = notePages.map(record => ({
+      template: record.template, strokes: [...record.strokes], items: [...record.items],
+    }));
+    const blob = await createNotePDF(records);
+    const file = new File([blob], `${safeFilename(title)}.pdf`, { type: "application/pdf" });
+    if (!navigator.share || !navigator.canShare?.({ files: [file] })) {
+      download(file, file.name);
+    } else if (navigator.userActivation?.isActive === false) {
+      shareFile = { file, title };
+      $("share-dialog").showModal();
+    } else {
+      await sharePrepared({ file, title });
+    }
+  } finally {
+    preparingShare = false;
+    $("share").disabled = !page;
+    $("share").querySelector("span").textContent = "Share";
+  }
 }
 
 async function printNote() {
@@ -709,9 +1060,9 @@ async function importBackup(file) {
   toast(`Imported ${count} ${count === 1 ? "note" : "notes"}`);
 }
 
-function backupMenu() {
+function backupMenu(anchor) {
   if (!library) return;
-  openMenu($("backup"), [
+  openMenu(anchor, [
     { label: "Print or save note as PDF", action: printNote, disabled: !page },
     { label: "Export page as PNG", action: () => exportPNG(), disabled: !page },
     ...(activeNote?.pageIds.length > 1 ? [{ label: "Export all pages as PNG (ZIP)", action: () => exportPNG(true), disabled: !page }] : []),
@@ -737,7 +1088,7 @@ function handleKeys(event) {
     }
     return;
   }
-  if ($("dialog").open || event.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if (!page) return;
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && (key === "z" || key === "y")) {
@@ -751,7 +1102,10 @@ function handleKeys(event) {
     tool = shortcut;
     renderTools();
   }
-  if (key === "escape") paper.cancel();
+  if (key === "escape") {
+    paper.cancel();
+    paper.select(null);
+  }
   if (event.code === "Space" && !event.target.closest("button")) {
     event.preventDefault();
     paper.space = true;
@@ -771,11 +1125,24 @@ function connectControls() {
   $("new-note").onclick = $("empty-new").onclick = () => { void createNote().catch(report); };
   $("search").oninput = renderLibrary;
   $("note-menu").onclick = () => { if (activeNote) noteMenu($("note-menu"), activeNote); };
-  $("backup").onclick = backupMenu;
+  $("backup").onclick = () => backupMenu($("backup"));
+  $("export").onclick = () => backupMenu($("export"));
+  $("share").onclick = () => { void shareNote().catch(report); };
+  $("share-cancel").onclick = () => $("share-dialog").close();
+  $("share-download").onclick = () => {
+    const { file } = shareFile;
+    download(file, file.name);
+    $("share-dialog").close();
+  };
+  $("share-ready").onclick = () => { void sharePrepared(shareFile, true); };
+  $("share-dialog").onclose = () => { shareFile = null; };
   $("previous-page").onclick = () => changePage(settings.pageIndex - 1);
   $("next-page").onclick = () => changePage(settings.pageIndex + 1);
   $("page-select").onchange = event => changePage(Number(event.target.value));
-  $("new-page").onclick = newNotePage;
+  $("new-page").onclick = $("add-page").onclick = () => {
+    paper.finish();
+    appendNotePage(true);
+  };
   $("templates").onclick = templateMenu;
   $("undo").onclick = () => historyStep(true);
   $("redo").onclick = () => historyStep(false);
@@ -817,6 +1184,35 @@ function connectControls() {
     tool = "pen";
     renderTools();
   };
+  $("insert-image").onclick = () => {
+    paper.finish();
+    imageTarget = attachmentTarget();
+    $("image-file").click();
+  };
+  $("image-file").onchange = event => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    if (files.length) void insertImages(imageTarget, files).catch(report);
+  };
+  $("text-tool").onclick = showTextTools;
+  $("text-form").onsubmit = saveText;
+  $("text-value").oninput = () => $("text-value").setCustomValidity("");
+  $("text-size").onchange = () => $("text-value").setCustomValidity("");
+  $("text-cancel").onclick = () => $("text-dialog").close();
+  $("edit-text").onclick = () => openTextEditor(paper.selectedItem);
+  $("copy-item").onclick = copyItem;
+  $("paste-item").onclick = () => { void pasteFromClipboard(true).catch(report); };
+  $("duplicate-item").onclick = duplicateItem;
+  $("delete-item").onclick = deleteItem;
+  document.addEventListener("paste", handlePaste);
+  document.addEventListener("copy", event => {
+    const item = paper.selectedItem;
+    if (!item || document.querySelector("dialog[open]")
+      || event.target.closest("input, select, textarea, [contenteditable]")) return;
+    event.preventDefault();
+    if (item.type === "text") event.clipboardData?.setData("text/plain", item.text);
+    copyItem();
+  });
   $("import-file").onchange = event => {
     const [file] = event.target.files;
     event.target.value = "";

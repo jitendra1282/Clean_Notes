@@ -2,9 +2,16 @@
 
 Clean Notes is an offline-first handwriting notebook for engineering lectures and exam revision. It uses HTML, CSS, vanilla JavaScript, IndexedDB, and a service worker. The repository includes editable sample notes so you can try the pen, erasers, and page controls as soon as it opens.
 
-## Download the source
+## Versions
 
-[Download Clean Notes as a ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/heads/main.zip). Sign in to GitHub with an account that has access to this repository.
+**Current version in this checkout is v2.**
+
+| Version | Changes | Source archive |
+| --- | --- | --- |
+| [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
+| [v1](https://github.com/jitendra1282/Clean_Notes/tree/v1) | Offline handwriting, stroke eraser, circle-to-erase, subjects, paper templates, dark study mode, and local backups. | [Download v1 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v1.zip) |
+
+GitHub access to this repository is required. Version archives contain the app source. Use **Export all notes (.json)** inside Clean Notes to back up your notes.
 
 ## Run locally
 
@@ -22,9 +29,12 @@ The app requests persistent storage at startup. The browser decides whether to g
 
 - Use the sidebar to create subjects, search note titles, and manage notes. Each row’s **⋯** button opens its actions. Deleting a subject moves its notes to **Unfiled**. Deleting a note removes its pages.
 - Use the pen, stroke eraser, or circle-to-erase tool. The lasso erases each stroke with a sampled point inside the loop. Use **Undo** and **Redo** on each page to recover edits, including a clear.
-- Turn on **Pencil only** to suppress finger inking. Pan and pinch with two fingers. Tap the zoom badge to restore the fit-width starting view at 100%. On a desktop, scroll to pan, hold **Space** while dragging to pan with a mouse, or use **Ctrl/⌘ + wheel** to zoom.
-- Use the bottom controls to change the current paper template, set the default for new pages, switch between light and dark paper, and select or add pages.
-- Use the sidebar’s download icon to print the current note or save it as a multi-page PDF through the browser’s print dialog. PDF uses light paper. PNG exports use the current paper theme. Export multiple PNG pages as a ZIP.
-- Select **Export all notes (.json)** to save folders, notes, pages, and per-page undo and redo history. **Import notes (.json)** adds copies to the current library.
+- Turn on **Pencil only** to write with Apple Pencil and scroll with one finger. Pan and pinch with two fingers in either mode. Tap the zoom percentage to reset to fit width. On a desktop, hold **Space** while dragging to pan, or use **Ctrl/⌘ + wheel** to zoom.
+- Scroll through all pages in a note. A blank page is added when you scroll within 150 pixels of the end or finish a pen stroke in the bottom 15% of the last page. Use **Add Page** below the stack or **New page** in the footer to add a page directly.
+- Use **Insert Image** to attach photos or files. Use **Text / Paste** to create a text box or paste from the system clipboard. You can also use the system Paste command directly on a page. The current ink color applies to new text boxes, and text boxes have three font sizes.
+- Select a text box to move it, edit its text, or change its font size. You can copy, paste, duplicate, or delete selected attachments.
+- Use the pointer tool to select or drag an image, or tap it with a finger in Pencil only mode. Drag an image corner to resize it. Use the selected item’s actions to copy, paste, duplicate, or delete it. Pen and eraser tools work above the attachments.
+- Use **Share** for a single PDF of the entire note, including the paper, attachments, and handwriting. The app opens the device share sheet when file sharing is supported and downloads the PDF otherwise. **Export** still offers the browser’s print dialog and PNG exports, including a ZIP for multiple pages. PDFs use light paper and PNG exports use the current paper theme.
+- Select **Export all notes (.json)** to save folders, notes, pages, attachments, and per-page undo and redo history. **Import notes (.json)** adds copies to the current library.
 
 All app assets resolve relative to the deployment directory. When updating cached assets in a deployment, increment the cache version in `service-worker.js`. The new version takes over after the old app windows close.

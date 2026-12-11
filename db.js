@@ -1,7 +1,9 @@
+import { PAPER_WIDTH, PAPER_HEIGHT, TEXT_SIZES } from "./attachments.js";
+
 const STORES = ["folders", "notes", "pages", "meta"];
 const DATABASE = `clean-notes:${new URL("./", import.meta.url).pathname}`;
 const BACKUP_FORMAT = "clean-notes";
-const BACKUP_VERSION = 1;
+const BACKUP_VERSION = 2;
 
 export const TEMPLATES = Object.freeze({
   plain: "Plain",
@@ -26,7 +28,7 @@ export function newId() {
 }
 
 export function newPage(template) {
-  return { id: newId(), template, strokes: [], undo: [], redo: [] };
+  return { id: newId(), template, strokes: [], items: [], undo: [], redo: [] };
 }
 
 function requestResult(request) {
@@ -160,18 +162,48 @@ const isName = value => typeof value === "string" && value.trim().length > 0 && 
 const isTemplate = value => typeof value === "string" && Object.hasOwn(TEMPLATES, value);
 const isTimestamp = value => Number.isFinite(value) && value >= 0 && value <= 8.64e15;
 const isPoint = point => Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)
-  && point[0] >= 0 && point[0] <= 800 && point[1] >= 0 && point[1] <= 1132 && point[2] >= 0 && point[2] <= 1;
+  && point[0] >= 0 && point[0] <= PAPER_WIDTH && point[1] >= 0 && point[1] <= PAPER_HEIGHT && point[2] >= 0 && point[2] <= 1;
+
+const isColor = color => typeof color === "string" && (color === "ink" || /^#[\da-f]{6}$/i.test(color));
 
 function isStroke(stroke) {
-  return stroke && typeof stroke.color === "string" && (stroke.color === "ink" || /^#[\da-f]{6}$/i.test(stroke.color))
+  return stroke && isColor(stroke.color)
     && Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 30
     && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.every(isPoint);
 }
 
+function isPosition(item) {
+  return item && [item.x, item.y, item.width].every(Number.isFinite)
+    && item.x >= 0 && item.y >= 0 && item.width > 0 && item.x + item.width <= PAPER_WIDTH + .001
+    && item.y <= PAPER_HEIGHT;
+}
+
+function isImageLayout(item) {
+  return isPosition(item) && Number.isFinite(item.height) && item.height > 0
+    && item.y + item.height <= PAPER_HEIGHT + .001;
+}
+
+function isItem(item) {
+  if (!isPosition(item) || !isId(item.id)) return false;
+  if (item.type === "text") {
+    return typeof item.text === "string" && item.text.length > 0
+      && Object.hasOwn(TEXT_SIZES, item.size) && isColor(item.color);
+  }
+  return item.type === "image" && isImageLayout(item) && typeof item.src === "string"
+    && item.src.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(item.src);
+}
+
 function isHistory(history) {
-  return Array.isArray(history) && history.every(action => action
-    && [action.added, action.removed].every(list => Array.isArray(list) && list.every(entry => entry
-      && Number.isSafeInteger(entry.index) && entry.index >= 0 && isStroke(entry.stroke))));
+  return Array.isArray(history) && history.every(action => {
+    if (!action) return false;
+    if (action.target === "image-layout") {
+      return isId(action.id) && [action.before, action.after].every(isImageLayout);
+    }
+    return (action.target === undefined || action.target === "items")
+      && [action.added, action.removed].every(list => Array.isArray(list) && list.every(entry => entry
+        && Number.isSafeInteger(entry.index) && entry.index >= 0
+        && (action.target === "items" ? isItem(entry.item) : isStroke(entry.stroke))));
+  });
 }
 
 export function parseBackup(text) {
@@ -182,7 +214,7 @@ export function parseBackup(text) {
   } catch {
     throw invalid();
   }
-  if (backup?.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION) throw invalid();
+  if (backup?.format !== BACKUP_FORMAT || ![1, BACKUP_VERSION].includes(backup.version)) throw invalid();
 
   const { folders, notes, pages } = backup;
   if (!Array.isArray(folders) || !Array.isArray(notes) || !Array.isArray(pages)) throw invalid();
@@ -191,11 +223,14 @@ export function parseBackup(text) {
   if (folderIds.size !== folders.length) throw invalid();
 
   if (!pages.every(page => page && isId(page.id) && isTemplate(page.template)
+    && (page.items === undefined || (Array.isArray(page.items) && page.items.every(isItem)
+      && new Set(page.items.map(item => item.id)).size === page.items.length))
     && Array.isArray(page.strokes) && page.strokes.every(isStroke) && isHistory(page.undo) && isHistory(page.redo))) throw invalid();
   const pageIds = new Set(pages.map(page => page.id));
   if (pageIds.size !== pages.length) throw invalid();
 
   if (!notes.every(note => note && isId(note.id) && isName(note.title)
+    && (note.template === undefined || isTemplate(note.template))
     && (note.folderId === null || folderIds.has(note.folderId)) && isTimestamp(note.modified)
     && Array.isArray(note.pageIds) && note.pageIds.length && note.pageIds.every(id => pageIds.has(id)))) throw invalid();
   if (new Set(notes.map(note => note.id)).size !== notes.length) throw invalid();
