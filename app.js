@@ -1,13 +1,14 @@
 import {
   DEFAULT_SETTINGS, Library, TEMPLATES, makeBackup, newId, newPage, parseBackup, put, remove,
 } from "./db.js";
-import { PaperCanvas, renderPageImage } from "./canvas.js";
+import { MAX_ZOOM, MIN_ZOOM, PaperCanvas, renderPageImage } from "./canvas.js";
 import { PAPER_HEIGHT, PAPER_WIDTH, clipboardImage, compressImage, itemHeight } from "./attachments.js";
 import { createNotePDF } from "./pdf.js";
 import { starterLibrary } from "./starter.js";
 
 const $ = id => document.getElementById(id);
-const SMALL_SCREEN = matchMedia("(max-width: 760px)");
+const PORTRAIT_DRAWER = "(max-width: 900px) and (orientation: portrait)";
+const SMALL_SCREEN = matchMedia(`(max-width: 760px), ${PORTRAIT_DRAWER}`);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY_LIMIT = 100;
 const SUBJECT_COLORS = ["#4f6dda", "#8159c6", "#19866f", "#ae6f26"];
@@ -24,10 +25,12 @@ let activeNote = null;
 let page = null;
 let notePages = [];
 let pageRequest = 0;
+let openingPages = null;
 let tool = "pen";
 let color = "ink";
 let width = 1;
 let menuAnchor = null;
+let resolveDialog;
 let toastTimer;
 let printURLs = [];
 let internalClipboard;
@@ -41,9 +44,13 @@ let sidebarClosed = SMALL_SCREEN.matches;
 const paper = new PaperCanvas($("viewport"), {
   edit: editStrokes,
   focus: focusPage,
-  append: () => appendNotePage(false),
+  deleteButton: pageDeleteButton,
   moveItem,
-  zoom: factor => { $("zoom").querySelector("span").textContent = `${Math.round(factor * 100)}%`; },
+  zoom: factor => {
+    $("zoom").querySelector("span").textContent = `${Math.round(factor * 100)}%`;
+    $("zoom-out").disabled = factor <= MIN_ZOOM;
+    $("zoom-in").disabled = factor >= MAX_ZOOM;
+  },
 });
 
 function element(tag, className, caption) {
@@ -227,6 +234,7 @@ function showEmpty(title = "Select a note", message = "Open a note from the side
 async function openNote(note, index = 0, loadedPages = null) {
   paper.finish();
   const request = ++pageRequest;
+  openingPages = null;
   activeNote = note;
   page = null;
   notePages = [];
@@ -242,9 +250,12 @@ async function openNote(note, index = 0, loadedPages = null) {
     saveSelection();
     return;
   }
-  if (!loadedPages) showEmpty("Opening note…", "");
+  if (!loadedPages) {
+    showEmpty("Opening note…", "");
+    openingPages = readNotePages(note);
+  }
   try {
-    const records = loadedPages || await readNotePages(note);
+    const records = loadedPages || await openingPages;
     if (request !== pageRequest) return;
     notePages = records;
     for (const record of records) record.items ??= [];
@@ -260,6 +271,8 @@ async function openNote(note, index = 0, loadedPages = null) {
     paper.showPages([]);
     showEmpty("Could not open this note", error.message);
     report(error);
+  } finally {
+    if (request === pageRequest) openingPages = null;
   }
 }
 
@@ -291,15 +304,18 @@ function changePage(index) {
   paper.goTo(index);
 }
 
-function registerActivity(note, record, appendedStroke) {
+function registerActivity(note, record, { stroke, addedContent = false } = {}) {
   const top = matchingNotes()[0];
+  const blank = addedContent && note.pageIds.at(-1) === record.id ? addBlankPage(note, record.template) : null;
   note.modified = Date.now();
-  library.save([put("pages", record), put("notes", note)]);
+  const changes = [put("pages", record), put("notes", note)];
+  if (blank) changes.push(put("pages", blank));
+  library.save(changes);
   if (note === activeNote) {
-    paper.updatePage(record, appendedStroke);
-    if (record === page) renderPageControls();
+    paper.updatePage(record, stroke);
+    if (blank || record === page) renderPageControls();
   }
-  if (top?.id !== note.id) renderLibrary();
+  if (blank || top?.id !== note.id) renderLibrary();
 }
 
 function applyHistory(entries, insert, deleted) {
@@ -307,14 +323,14 @@ function applyHistory(entries, insert, deleted) {
   for (const entry of insert) entries.splice(entry.index, 0, entry.stroke ?? entry.item);
 }
 
-function saveEdit(note, record, action, appendedStroke) {
+function saveEdit(note, record, action, options) {
   record.undo.push(action);
   if (record.undo.length > HISTORY_LIMIT) record.undo.shift();
   record.redo = [];
-  registerActivity(note, record, appendedStroke);
+  registerActivity(note, record, options);
 }
 
-function editStrokes(record, stroke, removed) {
+function editStrokes(record, stroke, removed, completed = false) {
   const deleted = [];
   if (removed.size) {
     record.strokes.forEach((entry, index) => {
@@ -324,7 +340,7 @@ function editStrokes(record, stroke, removed) {
   if (!stroke && !deleted.length) return;
   const added = stroke ? [{ index: record.strokes.length - deleted.length, stroke }] : [];
   applyHistory(record.strokes, added, deleted);
-  saveEdit(activeNote, record, { added, removed: deleted }, stroke);
+  saveEdit(activeNote, record, { added, removed: deleted }, { stroke, addedContent: !!stroke && completed });
 }
 
 function editItems(note, record, items, removals = []) {
@@ -338,7 +354,7 @@ function editItems(note, record, items, removals = []) {
   const added = items.map((item, index) => ({ index: first + index, item }));
   record.items = [...record.items];
   applyHistory(record.items, added, removed);
-  saveEdit(note, record, { target: "items", added, removed });
+  saveEdit(note, record, { target: "items", added, removed }, { addedContent: items.length > 0 && !removals.length });
 }
 
 function imageLayout(item) {
@@ -382,18 +398,59 @@ function historyStep(undoing) {
   registerActivity(activeNote, page);
 }
 
-function appendNotePage(navigate) {
-  if (!page || !activeNote || paper.active || paper.drag) return;
-  const template = activeNote.template ?? notePages.at(-1).template;
+function addBlankPage(note, template) {
   const record = newPage(template);
-  activeNote.pageIds.push(record.id);
-  notePages.push(record);
+  note.pageIds.push(record.id);
+  if (note === activeNote && notePages.length) {
+    notePages.push(record);
+    paper.appendPage(record);
+  }
+  return record;
+}
+
+function appendNotePage() {
+  if (!page || !activeNote) return;
+  paper.finish();
+  const template = activeNote.template ?? notePages.at(-1).template;
+  const record = addBlankPage(activeNote, template);
   activeNote.modified = Date.now();
   library.save([put("pages", record), put("notes", activeNote)]);
-  paper.appendPage(record);
   renderLibrary();
+  changePage(notePages.length - 1);
   renderPageControls();
-  if (navigate) changePage(notePages.length - 1);
+}
+
+function pageDeleteButton(record) {
+  const button = element("button", "icon-button delete-page");
+  button.type = "button";
+  button.append(icon("trash"));
+  button.onclick = () => { void deleteNotePage(record).catch(report); };
+  return button;
+}
+
+async function deleteNotePage(record) {
+  const note = activeNote;
+  const originalIndex = notePages.indexOf(record);
+  if (originalIndex < 0 || notePages.length <= 1) return;
+  paper.stopZoom();
+  paper.finish();
+  const confirmed = await ask({
+    title: `Delete page ${originalIndex + 1}?`, action: "Delete page", danger: true,
+    message: "This will remove the page and all its ink and attachments.",
+  });
+  if (!confirmed || activeNote !== note || notePages.length <= 1) return;
+  const index = notePages.indexOf(record);
+  if (index < 0) return;
+  paper.finish();
+  notePages.splice(index, 1);
+  note.pageIds.splice(index, 1);
+  note.modified = Date.now();
+  if (page === record) page = notePages[Math.min(index, notePages.length - 1)];
+  settings.pageIndex = notePages.indexOf(page);
+  saveSelection([put("notes", note), remove("pages", record.id)]);
+  paper.removePage(record, settings.pageIndex);
+  renderPageControls();
+  renderLibrary();
 }
 
 function attachmentTarget(record = page) {
@@ -406,7 +463,8 @@ async function insertItems(target, items) {
   const { note, pageId } = target;
   const current = () => activeNote === note && notePages.find(record => record.id === pageId);
   const record = current() || await library.read("pages", pageId);
-  if (!record || !notes.includes(note)) return;
+  if (activeNote === note && openingPages) await openingPages;
+  if (!record || !notes.includes(note) || !note.pageIds.includes(pageId)) return;
   const destination = current() || record;
   destination.items ??= [];
   editItems(note, destination, items);
@@ -665,6 +723,7 @@ function openMenu(anchor, items, above = false) {
 
 function ask({ title, message, label, value = "", choices, choiceLabel = "Subject", selected, action = "Save", danger = false }) {
   const dialog = $("dialog");
+  if (dialog.open) return Promise.resolve(null);
   const input = $("dialog-input");
   const select = $("dialog-select");
   input.setCustomValidity("");
@@ -682,19 +741,26 @@ function ask({ title, message, label, value = "", choices, choiceLabel = "Subjec
   select.disabled = !choices;
   $("dialog-confirm").textContent = action;
   $("dialog-confirm").classList.toggle("danger", danger);
-  dialog.returnValue = "";
   dialog.showModal();
+  const result = new Promise(resolve => { resolveDialog = resolve; });
   if (label) {
     input.focus();
     input.select();
   } else {
     $(danger ? "dialog-cancel" : choices ? "dialog-select" : "dialog-confirm").focus();
   }
-  return new Promise(resolve => {
-    dialog.addEventListener("close", () => {
-      resolve(dialog.returnValue === "confirm" ? { text: input.value.trim(), choice: select.value || null } : null);
-    }, { once: true });
-  });
+  return result;
+}
+
+function finishDialog(confirmed) {
+  const resolve = resolveDialog;
+  if (!resolve) return;
+  resolveDialog = null;
+  const result = confirmed
+    ? { text: $("dialog-input").value.trim(), choice: $("dialog-select").value || null }
+    : null;
+  $("dialog").close();
+  resolve(result);
 }
 
 function subjectChoices() {
@@ -1139,15 +1205,14 @@ function connectControls() {
   $("previous-page").onclick = () => changePage(settings.pageIndex - 1);
   $("next-page").onclick = () => changePage(settings.pageIndex + 1);
   $("page-select").onchange = event => changePage(Number(event.target.value));
-  $("new-page").onclick = $("add-page").onclick = () => {
-    paper.finish();
-    appendNotePage(true);
-  };
+  $("new-page").onclick = $("add-page").onclick = appendNotePage;
   $("templates").onclick = templateMenu;
   $("undo").onclick = () => historyStep(true);
   $("redo").onclick = () => historyStep(false);
   $("clear").onclick = () => { void clearPage().catch(report); };
   $("zoom").onclick = () => paper.reset();
+  $("zoom-out").onclick = () => paper.stepZoom(-1);
+  $("zoom-in").onclick = () => paper.stepZoom(1);
   $("pencil-only").onclick = () => {
     if (!library) return;
     paper.finish();
@@ -1218,13 +1283,20 @@ function connectControls() {
     event.target.value = "";
     if (file) void importBackup(file).catch(report);
   };
-  $("dialog-cancel").onclick = () => $("dialog").close("cancel");
-  $("dialog-form").onsubmit = event => {
-    const input = $("dialog-input");
-    if (!input.required || input.value.trim()) return;
+  $("dialog-cancel").onclick = () => finishDialog(false);
+  $("dialog").oncancel = event => {
     event.preventDefault();
-    input.setCustomValidity("Enter a name.");
-    input.reportValidity();
+    finishDialog(false);
+  };
+  $("dialog-form").onsubmit = event => {
+    event.preventDefault();
+    const input = $("dialog-input");
+    if (input.required && !input.value.trim()) {
+      input.setCustomValidity("Enter a name.");
+      input.reportValidity();
+      return;
+    }
+    finishDialog(true);
   };
   $("dialog-input").oninput = event => event.target.setCustomValidity("");
   document.addEventListener("keydown", handleKeys);
@@ -1243,7 +1315,9 @@ function connectControls() {
     void library?.flush();
   });
   $("sidebar").addEventListener("scroll", () => closeMenu(), true);
-  SMALL_SCREEN.addEventListener("change", event => { if (event.matches) setSidebar(true); });
+  const closeSidebarInDrawer = event => { if (event.matches) setSidebar(true); };
+  SMALL_SCREEN.addEventListener("change", closeSidebarInDrawer);
+  matchMedia(PORTRAIT_DRAWER).addEventListener("change", closeSidebarInDrawer);
 }
 
 async function start() {

@@ -4,10 +4,11 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 
 ## Versions
 
-**Current version in this checkout is v2.**
+**Current version in this checkout is v3.**
 
 | Version | Changes | Source archive |
 | --- | --- | --- |
+| [v3](https://github.com/jitendra1282/Clean_Notes/tree/v3) | Append a blank page when content is added to the last page, delete individual pages, zoom with buttons, and refit on rotation. | [Download v3 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v3.zip) |
 | [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
 | [v1](https://github.com/jitendra1282/Clean_Notes/tree/v1) | Offline handwriting, stroke eraser, circle-to-erase, subjects, paper templates, dark study mode, and local backups. | [Download v1 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v1.zip) |
 
@@ -29,8 +30,8 @@ The app requests persistent storage at startup. The browser decides whether to g
 
 - Use the sidebar to create subjects, search note titles, and manage notes. Each row’s **⋯** button opens its actions. Deleting a subject moves its notes to **Unfiled**. Deleting a note removes its pages.
 - Use the pen, stroke eraser, or circle-to-erase tool. The lasso erases each stroke with a sampled point inside the loop. Use **Undo** and **Redo** on each page to recover edits, including a clear.
-- Turn on **Pencil only** to write with Apple Pencil and scroll with one finger. Pan and pinch with two fingers in either mode. Tap the zoom percentage to reset to fit width. On a desktop, hold **Space** while dragging to pan, or use **Ctrl/⌘ + wheel** to zoom.
-- Scroll through all pages in a note. A blank page is added when you scroll within 150 pixels of the end or finish a pen stroke in the bottom 15% of the last page. Use **Add Page** below the stack or **New page** in the footer to add a page directly.
+- Turn on **Pencil only** to write with Apple Pencil and scroll with one finger. Pan and pinch with two fingers in either mode. Use the floating **−** and **+** buttons to zoom from 50% to 300%, or tap the percentage to return to fit width at 100%. The pages refit when the device rotates, and the sidebar collapses in narrow portrait layouts. On a desktop, scroll or hold **Space** while dragging to pan, and use **Ctrl/⌘ + wheel** to zoom.
+- Scroll through all pages in a note. Finishing a pen stroke or adding an image or text box on the last page creates one blank page with the same paper template. Use **Add Page** below the stack or **New page** in the footer to add one directly. To remove a page, tap the trash icon beside its page number and confirm. Every note keeps at least one page. The footer lets you jump to a page or switch between light and dark paper.
 - Use **Insert Image** to attach photos or files. Use **Text / Paste** to create a text box or paste from the system clipboard. You can also use the system Paste command directly on a page. The current ink color applies to new text boxes, and text boxes have three font sizes.
 - Select a text box to move it, edit its text, or change its font size. You can copy, paste, duplicate, or delete selected attachments.
 - Use the pointer tool to select or drag an image, or tap it with a finger in Pencil only mode. Drag an image corner to resize it. Use the selected item’s actions to copy, paste, duplicate, or delete it. Pen and eraser tools work above the attachments.

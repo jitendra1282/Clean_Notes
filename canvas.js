@@ -1,5 +1,11 @@
 import { PAPER_WIDTH, PAPER_HEIGHT, TEXT_PADDING, drawItems, inkColor, itemHeight, textLayout } from "./attachments.js";
 
+export const MIN_ZOOM = .5;
+export const MAX_ZOOM = 3;
+const ZOOM_STEP = 25;
+const ZOOM_DURATION = 140;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
+
 const MM_TO_PX = 96 / 25.4;
 const ERASER_RADIUS = 11;
 const TRACE_CACHE = new WeakMap();
@@ -183,7 +189,7 @@ export function pointInPolygon(point, polygon) {
 export class PaperCanvas {
   constructor(viewport, callbacks) {
     this.viewport = viewport;
-    this.document = viewport.querySelector(".page-stack");
+    this.stack = viewport.querySelector(".page-stack");
     this.addButton = viewport.querySelector(".add-page");
     this.actions = document.getElementById("item-actions");
     this.callbacks = callbacks;
@@ -195,7 +201,8 @@ export class PaperCanvas {
     this.pointers = new Map();
     this.tool = "pen";
     this.frame = 0;
-    this.lastScrollTop = 0;
+    this.zoomFrame = 0;
+    this.lastScrollTop = this.lastScrollLeft = 0;
     this.resolution = Math.min(2, window.devicePixelRatio || 1);
     this.overlay = this.createCanvas();
     this.selection = document.createElement("div");
@@ -207,10 +214,14 @@ export class PaperCanvas {
       this.selection.append(handle);
     }
 
-    new ResizeObserver(() => this.fit()).observe(viewport);
+    const refit = () => this.fit();
+    new ResizeObserver(refit).observe(viewport.parentElement);
+    window.addEventListener("resize", refit);
+    window.addEventListener("orientationchange", refit);
     viewport.addEventListener("scroll", () => {
-      if (viewport.scrollTop !== this.lastScrollTop) this.syncScroll();
-      else this.schedule();
+      if (viewport.scrollTop === this.lastScrollTop && viewport.scrollLeft === this.lastScrollLeft) return;
+      this.stopZoom();
+      this.syncScroll();
     }, { passive: true });
     viewport.addEventListener("pointerdown", event => this.down(event));
     viewport.addEventListener("pointermove", event => this.move(event));
@@ -243,6 +254,7 @@ export class PaperCanvas {
   }
 
   showPages(pages, index = 0) {
+    this.stopZoom();
     this.cancel();
     this.pointers.clear();
     this.gesture = this.pan = null;
@@ -250,7 +262,7 @@ export class PaperCanvas {
     this.touchBlocked = false;
     this.select(null);
     for (const view of this.mounted) this.unmount(view);
-    this.document.replaceChildren(this.addButton);
+    this.stack.replaceChildren(this.addButton);
     this.views = [];
     for (const page of pages) this.appendPage(page, false);
     this.updateBadges();
@@ -265,21 +277,25 @@ export class PaperCanvas {
 
   appendPage(page, update = true) {
     const sheet = document.createElement("section");
+    const header = document.createElement("div");
     const badge = document.createElement("span");
     const frame = document.createElement("div");
     const surface = document.createElement("div");
     const items = document.createElement("div");
     sheet.className = "note-sheet";
+    header.className = "page-header";
     badge.className = "page-badge";
     frame.className = "page-frame";
     surface.className = "paper";
     items.className = "page-items";
     surface.append(items);
     frame.append(surface);
-    sheet.append(badge, frame);
-    const view = { page, badge, frame, surface, items, dirty: true };
+    const deleteButton = this.callbacks.deleteButton(page);
+    header.append(badge, deleteButton);
+    sheet.append(header, frame);
+    const view = { page, sheet, header, badge, deleteButton, frame, surface, items, dirty: true };
     this.views.push(view);
-    this.document.insertBefore(sheet, this.addButton);
+    this.stack.insertBefore(sheet, this.addButton);
     if (update) {
       this.updateBadges();
       this.schedule();
@@ -289,8 +305,29 @@ export class PaperCanvas {
   updateBadges() {
     const total = this.views.length;
     this.views.forEach((view, index) => {
-      view.badge.textContent = `Page ${index + 1} of ${total}`;
+      const number = index + 1;
+      view.badge.textContent = `Page ${number} of ${total}`;
+      view.deleteButton.disabled = total <= 1;
+      view.deleteButton.setAttribute("aria-label", `Delete page ${number}`);
+      view.deleteButton.title = total > 1 ? "Delete page" : "Keep at least one page";
     });
+  }
+
+  removePage(page, activeIndex) {
+    const index = this.views.findIndex(view => view.page === page);
+    if (index < 0) return;
+    this.stopZoom();
+    const point = [this.viewport.clientWidth / 2, this.viewport.clientHeight / 2];
+    const anchor = this.anchorAt(point);
+    const [view] = this.views.splice(index, 1);
+    if (this.selected?.view === view) this.select(null);
+    if (view.ink) this.unmount(view);
+    view.sheet.remove();
+    this.updateBadges();
+    if (anchor.view === view) anchor.view = this.views[index];
+    this.placeAnchor(anchor, point);
+    this.syncScroll(activeIndex);
+    this.viewport.focus({ preventScroll: true });
   }
 
   updatePage(page, appendedStroke) {
@@ -322,81 +359,131 @@ export class PaperCanvas {
   }
 
   indexAt(y) {
-    if (this.views.length < 2) return 0;
-    const top = this.views[0].frame.offsetTop;
-    const stride = this.views[1].frame.offsetTop - top;
-    const halfGap = (stride - PAPER_HEIGHT * this.scale) / 2;
-    return clamp(Math.floor((y - top + halfGap) / stride), 0, this.views.length - 1);
+    let first = 0;
+    let last = this.views.length - 1;
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2);
+      const frame = this.views[middle].frame;
+      const next = this.views[middle + 1].frame;
+      const boundary = (frame.offsetTop + PAPER_HEIGHT * this.scale + next.offsetTop) / 2;
+      if (y < boundary) last = middle;
+      else first = middle + 1;
+    }
+    return first;
+  }
+
+  paperLeft(width) {
+    return Math.max(16, (width - PAPER_WIDTH * this.scale) / 2);
   }
 
   anchorAt([x, y], width = this.viewport.clientWidth) {
     const index = this.indexAt(this.viewport.scrollTop + y);
-    const left = (Math.max(width, PAPER_WIDTH * this.scale + 32) - PAPER_WIDTH * this.scale) / 2;
-    const top = this.views[index]?.frame.offsetTop || 0;
+    const view = this.views[index];
     return {
-      index, x: (this.viewport.scrollLeft + x - left) / this.scale,
-      y: (this.viewport.scrollTop + y - top) / this.scale,
+      view, x: (this.viewport.scrollLeft + x - this.paperLeft(width)) / this.scale,
+      y: (this.viewport.scrollTop + y - view.frame.offsetTop) / this.scale,
     };
   }
 
   placeAnchor(anchor, [x, y]) {
-    const frame = this.views[anchor.index]?.frame;
-    if (!frame) return;
-    this.viewport.scrollLeft = frame.offsetLeft + anchor.x * this.scale - x;
-    this.viewport.scrollTop = frame.offsetTop + anchor.y * this.scale - y;
-    this.syncScroll(false);
+    if (!anchor.view) return;
+    this.viewport.scrollLeft = this.paperLeft(this.viewport.clientWidth) + anchor.x * this.scale - x;
+    this.viewport.scrollTop = anchor.view.frame.offsetTop + anchor.y * this.scale - y;
   }
 
   sizePages() {
-    this.document.style.setProperty("--paper-scale", this.scale);
-    this.document.style.setProperty("--sheet-width", `${PAPER_WIDTH * this.scale}px`);
-    this.document.style.setProperty("--sheet-height", `${PAPER_HEIGHT * this.scale}px`);
+    this.stack.style.setProperty("--paper-scale", this.scale);
+    this.stack.style.setProperty("--sheet-width", `${PAPER_WIDTH * this.scale}px`);
+    this.stack.style.setProperty("--sheet-height", `${PAPER_HEIGHT * this.scale}px`);
   }
 
   fit() {
-    const width = this.viewport.clientWidth;
-    if (!width || !this.views.length) return;
+    const { clientWidth: width, clientHeight: height } = this.viewport;
+    if (!width || !height || !this.views.length || (width === this.viewWidth && height === this.viewHeight)) return;
     const anchor = this.viewWidth && this.anchorAt([this.viewWidth / 2, 12], this.viewWidth);
-    this.baseScale = clamp((width - (width > 700 ? 112 : 32)) / PAPER_WIDTH, .05, 1);
+    const requestedZoom = this.zoomTarget;
+    this.stopZoom();
+    if (this.viewWidth) {
+      this.finish();
+      this.gesture = this.pan = null;
+      this.touchBlocked = this.pointers.size > 0;
+      this.viewport.classList.remove("panning");
+    }
+    this.baseScale = Math.max(.05, (width - (width > 700 ? 112 : 32)) / PAPER_WIDTH);
     this.viewWidth = width;
+    this.viewHeight = height;
     this.sizePages();
     if (anchor) this.placeAnchor(anchor, [width / 2, 12]);
-    else this.syncScroll(false);
+    this.syncScroll();
+    if (requestedZoom !== undefined) this.animateZoom(requestedZoom);
   }
 
   goTo(index) {
     const view = this.views[index];
     if (!view) return;
-    this.viewport.scrollTop = view.badge.offsetTop - 12;
-    this.syncScroll(false, index);
+    this.stopZoom();
+    this.viewport.scrollTop = view.header.offsetTop - 12;
+    this.syncScroll(index);
   }
 
   reset() {
-    if (!this.views.length || this.active) return;
-    const index = this.indexAt(this.viewport.scrollTop + this.viewport.clientHeight / 2);
-    this.zoom = 1;
-    this.sizePages();
-    this.viewport.scrollLeft = 0;
-    this.goTo(index);
-    this.callbacks.zoom(this.zoom);
+    this.animateZoom(1);
+  }
+
+  stepZoom(direction) {
+    const current = this.zoomTarget ?? this.zoom;
+    this.animateZoom(clamp((Math.round(current * 100) + direction * ZOOM_STEP) / 100, MIN_ZOOM, MAX_ZOOM));
+  }
+
+  stopZoom() {
+    if (this.zoomFrame) cancelAnimationFrame(this.zoomFrame);
+    this.zoomFrame = 0;
+    this.zoomTarget = undefined;
+  }
+
+  animateZoom(target) {
+    if (!this.views.length || this.active || this.drag) return;
+    this.stopZoom();
+    const from = this.zoom;
+    if (target === from) return;
+    const center = [this.viewport.clientWidth / 2, this.viewport.clientHeight / 2];
+    const anchor = this.anchorAt(center);
+    if (REDUCED_MOTION.matches) {
+      this.applyZoom(target, anchor, center);
+      return;
+    }
+    this.zoomTarget = target;
+    const start = performance.now();
+    const advance = time => {
+      const progress = clamp((time - start) / ZOOM_DURATION, 0, 1);
+      const zoom = progress === 1 ? target : from + (target - from) * (1 - (1 - progress) ** 3);
+      this.applyZoom(zoom, anchor, center);
+      if (progress < 1) this.zoomFrame = requestAnimationFrame(advance);
+      else this.stopZoom();
+    };
+    this.zoomFrame = requestAnimationFrame(advance);
   }
 
   zoomAt(nextZoom, from, to = from) {
     const anchor = this.anchorAt(from);
-    this.zoom = clamp(nextZoom, .5, 3);
-    this.sizePages();
-    this.placeAnchor(anchor, to);
-    this.callbacks.zoom(this.zoom);
+    this.applyZoom(clamp(nextZoom, MIN_ZOOM, MAX_ZOOM), anchor, to);
   }
 
-  syncScroll(downward = this.viewport.scrollTop > this.lastScrollTop, index) {
+  applyZoom(zoom, anchor, position) {
+    this.zoom = zoom;
+    this.sizePages();
+    this.placeAnchor(anchor, position);
+    this.syncScroll();
+    this.callbacks.zoom(zoom);
+  }
+
+  syncScroll(index) {
     this.lastScrollTop = this.viewport.scrollTop;
+    this.lastScrollLeft = this.viewport.scrollLeft;
     if (!this.views.length) return;
     if (!this.active && !this.drag) {
       const current = index ?? this.indexAt(this.viewport.scrollTop + this.viewport.clientHeight / 2);
       this.callbacks.focus(this.views[current].page);
-      const bottom = this.views.at(-1).frame.getBoundingClientRect().bottom;
-      if (downward && bottom - this.viewport.getBoundingClientRect().bottom <= 150) this.callbacks.append();
     }
     this.hover = null;
     this.schedule();
@@ -404,12 +491,13 @@ export class PaperCanvas {
 
   scroll(dx, dy) {
     this.viewport.scrollBy(dx, dy);
-    this.syncScroll(dy > 0);
+    this.syncScroll();
   }
 
   wheel(event) {
     event.preventDefault();
     if (!this.views.length || this.active || this.drag) return;
+    this.stopZoom();
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.viewport.clientHeight : 1;
     if (event.ctrlKey || event.metaKey) {
       this.zoomAt(this.zoom * Math.exp(-event.deltaY * multiplier * .006), this.local(event));
@@ -479,6 +567,7 @@ export class PaperCanvas {
   down(event) {
     if (!this.views.length || event.target.closest("button")
       || (event.pointerType !== "touch" && event.button !== 0 && event.button !== 1)) return;
+    this.stopZoom();
     const touch = event.pointerType === "touch";
     if (touch) {
       const position = this.local(event);
@@ -564,7 +653,6 @@ export class PaperCanvas {
         const next = this.gesturePosition();
         const ratio = next.distance / this.gesture.distance;
         this.zoomAt(this.zoom * ratio, this.gesture.center, next.center);
-        if (next.center[1] < this.gesture.center[1] && Math.abs(ratio - 1) < .015) this.syncScroll(true);
         this.gesture = next;
         return;
       }
@@ -705,12 +793,7 @@ export class PaperCanvas {
     const { view, tool, color, width, points, removed, tapItem } = active;
     if (tool === "pen") {
       if (tapItem && completed) this.select(view.page, tapItem);
-      else {
-        this.callbacks.edit(view.page, { color, width, points }, removed);
-        if (completed && view === this.views.at(-1) && points.at(-1)[1] >= PAPER_HEIGHT * .85) {
-          this.callbacks.append();
-        }
-      }
+      else this.callbacks.edit(view.page, { color, width, points }, removed, completed);
     } else {
       if (tool === "lasso" && points.length >= 3) {
         const bounds = [Infinity, Infinity, -Infinity, -Infinity];
