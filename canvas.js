@@ -65,29 +65,37 @@ function dot(ctx, point, width) {
   ctx.arc(point[0], point[1], size, 0, 2 * Math.PI);
 }
 
-function drawSegment(ctx, a, b, width) {
-  const length = distance(a, b);
-  if (length) {
-    const nx = (a[1] - b[1]) / length;
-    const ny = (b[0] - a[0]) / length;
-    const r1 = radius(width, a[2]);
-    const r2 = radius(width, b[2]);
-    ctx.moveTo(a[0] + nx * r1, a[1] + ny * r1);
-    ctx.lineTo(a[0] - nx * r1, a[1] - ny * r1);
-    ctx.lineTo(b[0] - nx * r2, b[1] - ny * r2);
-    ctx.lineTo(b[0] + nx * r2, b[1] + ny * r2);
-    ctx.closePath();
+function drawStroke(ctx, { points, color, width }, theme, painted = -1, to = points.length) {
+  const ink = inkColor(color, theme);
+  ctx.strokeStyle = ink;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const from = Math.max(0, painted);
+  let start = from ? midpoint(points[from - 1], points[from]) : points[0];
+  let lineWidth = 0;
+  for (let index = from; index < to; index++) {
+    const control = points[index];
+    const end = index + 1 < points.length ? midpoint(control, points[index + 1]) : control;
+    if (distance(start, control) || distance(control, end)) {
+      // Use the pressure at the midpoint of the curve for its nib width.
+      const nextWidth = 2 * radius(width, (start[2] + 2 * control[2] + end[2]) / 4);
+      if (nextWidth !== lineWidth) {
+        if (lineWidth) ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(start[0], start[1]);
+        ctx.lineWidth = lineWidth = nextWidth;
+      }
+      ctx.quadraticCurveTo(control[0], control[1], end[0], end[1]);
+    }
+    start = end;
   }
-  dot(ctx, b, width);
-}
-
-function drawStroke(ctx, stroke, theme) {
-  const { trace } = traceStroke(stroke);
-  ctx.fillStyle = inkColor(stroke.color, theme);
-  ctx.beginPath();
-  dot(ctx, trace[0], stroke.width);
-  for (let index = 1; index < trace.length; index++) drawSegment(ctx, trace[index - 1], trace[index], stroke.width);
-  ctx.fill();
+  if (lineWidth) ctx.stroke();
+  if (painted < 0) {
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    dot(ctx, points[0], width);
+    ctx.fill();
+  }
 }
 
 function drawPaper(ctx, template, theme, color = PAPER_COLORS[theme]) {
@@ -209,8 +217,7 @@ export class PaperCanvas {
     this.zoomFrame = 0;
     this.fitPending = false;
     this.lastScrollTop = this.lastScrollLeft = 0;
-    this.resolution = Math.min(2, window.devicePixelRatio || 1);
-    this.overlay = this.createCanvas();
+    this.resolution = window.devicePixelRatio || 1;
     this.selection = document.createElement("div");
     this.selection.className = "item-selection";
     for (const edge of ["nw", "ne", "sw", "se", "e", "s"]) {
@@ -259,7 +266,11 @@ export class PaperCanvas {
       this.stopZoom();
       this.syncScroll();
     }, { passive: true });
-    viewport.addEventListener("pointerdown", event => this.down(event));
+    viewport.addEventListener("pointerdown", event => this.down(event), { passive: false });
+    viewport.addEventListener("touchstart", event => {
+      if (this.views.length && this.tool !== "select"
+        && !event.target.closest("button, textarea, [data-handle]")) event.preventDefault();
+    }, { passive: false });
     viewport.addEventListener("pointermove", event => this.move(event));
     viewport.addEventListener("pointerrawupdate", event => this.raw(event));
     viewport.addEventListener("pointerup", event => this.up(event));
@@ -288,12 +299,18 @@ export class PaperCanvas {
     return Boolean(this.active || this.drag || this.pan || this.pointers.size);
   }
 
-  createCanvas() {
+  createCanvas(className) {
     const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
+    canvas.className = className;
     canvas.width = Math.round(PAPER_WIDTH * this.resolution);
     canvas.height = Math.round(PAPER_HEIGHT * this.resolution);
-    ctx.setTransform(this.resolution, 0, 0, this.resolution, 0, 0);
+    canvas.setAttribute("aria-hidden", "true");
+    return canvas;
+  }
+
+  canvasContext(canvas) {
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(canvas.width / PAPER_WIDTH, 0, 0, canvas.height / PAPER_HEIGHT, 0, 0);
     return ctx;
   }
 
@@ -343,7 +360,7 @@ export class PaperCanvas {
     this.views.push(view);
     this.stack.insertBefore(sheet, this.addButton);
     if (update) {
-      this.paintPage(view);
+      if (!this.active?.pen) this.paintPage(view);
       this.updateBadges();
       this.schedule();
     }
@@ -379,11 +396,12 @@ export class PaperCanvas {
     this.viewport.focus({ preventScroll: true });
   }
 
-  updatePage(page, appendedStroke) {
+  updatePage(page, appendedStrokes) {
     const view = this.views.find(item => item.page === page);
     if (!view) return;
-    if (appendedStroke && view.ink && !view.dirty) drawStroke(view.ink, appendedStroke, this.theme);
-    else view.dirty = true;
+    if (appendedStrokes && view.ink && !view.dirty) {
+      for (const stroke of appendedStrokes) drawStroke(view.ink, stroke, this.theme);
+    } else view.dirty = true;
     if (this.selected?.view === view && !page.items.some(item => item.id === this.selected.id)) this.select(null);
     this.schedule();
   }
@@ -555,6 +573,7 @@ export class PaperCanvas {
     this.lastScrollTop = this.viewport.scrollTop;
     this.lastScrollLeft = this.viewport.scrollLeft;
     if (!this.views.length) return;
+    if (this.active?.pen) this.active.pen.rects.length = 0;
     if (!this.active && !this.drag) {
       const current = index ?? this.indexAt(this.viewport.scrollTop + this.viewport.clientHeight / 2);
       this.callbacks.focus(this.views[current].page);
@@ -748,12 +767,13 @@ export class PaperCanvas {
       if (this.finishText()) this.select(null);
       return;
     }
+    event.preventDefault();
+    this.viewport.setPointerCapture(event.pointerId);
     this.stopZoom();
     const touch = event.pointerType === "touch";
     if (touch) {
       const position = this.local(event);
       this.pointers.set(event.pointerId, { position, start: position });
-      this.viewport.setPointerCapture(event.pointerId);
       if ((this.active && !this.active.touch) || (this.drag && !this.drag.touch)) {
         this.touchBlocked = true;
         return;
@@ -767,43 +787,36 @@ export class PaperCanvas {
       if (this.touchBlocked) return;
     } else {
       if ((this.active && !this.active.touch) || (this.drag && !this.drag.touch)) return;
-      this.cancel();
+      if (this.active || this.drag) this.cancel();
       this.gesture = null;
       this.touchBlocked = this.pointers.size > 0;
     }
 
     if (event.button === 1 || (this.space && event.pointerType === "mouse")) {
-      event.preventDefault();
-      this.viewport.setPointerCapture(event.pointerId);
       this.pan = { id: event.pointerId, position: this.local(event) };
       this.viewport.classList.add("panning");
       return;
     }
     let view = this.viewAt(event);
-    let origin = view;
-    let start;
+    let overflow;
     const pressure = event.pressure || .5;
     if (!view && this.tool === "pen" && (!touch || !this.pencilOnly)) {
       const last = this.views.at(-1);
       const point = this.point(last, event, false, pressure);
       if (point[0] >= 0 && point[0] <= PAPER_WIDTH && point[1] > PAPER_HEIGHT) {
-        origin = last;
-        view = this.extendPaper(last);
-        start = [point[0], clamp(point[1] - PAPER_HEIGHT, 0, PAPER_HEIGHT), point[2]];
+        overflow = { view: last, point: [point[0], clamp(point[1] - PAPER_HEIGHT, 0, PAPER_HEIGHT), point[2]] };
       }
     }
-    if (!view) {
+    if (!view && !overflow) {
       this.deselect();
       return;
     }
-    const point = start || this.point(view, event, true, pressure);
-    const hit = start ? null : this.itemAt(view, point);
-    const dismissImage = !start && this.selectedItem?.type === "image" && !hit;
+    const point = overflow?.point ?? this.point(view, event, true, pressure);
+    const hit = overflow ? null : this.itemAt(view, point);
+    const dismissImage = !overflow && this.selectedItem?.type === "image" && !hit;
     const canSelect = this.tool === "select" || (touch && this.pencilOnly);
     const canDrag = canSelect || (event.pointerType === "mouse" && this.tool === "pen");
     if (hit?.type === "image" && ((canDrag && hit === this.selectedItem) || (this.tool === "select" && !touch))) {
-      event.preventDefault();
-      this.viewport.setPointerCapture(event.pointerId);
       this.select(view.page, hit);
       this.drag = { id: event.pointerId, touch, view, item: hit, point };
       return;
@@ -812,8 +825,8 @@ export class PaperCanvas {
       this.pointers.get(event.pointerId).tap = { view, hit };
       return;
     }
-    event.preventDefault();
-    this.viewport.setPointerCapture(event.pointerId);
+    if (this.tool !== "select") this.callbacks.beginInk();
+    if (overflow) view = this.extendPaper(overflow.view);
     const tapItem = this.tool === "select" || (this.tool === "pen" && (hit?.type === "text" || event.pointerType !== "pen"))
       ? hit : null;
     this.callbacks.focus(view.page);
@@ -828,13 +841,13 @@ export class PaperCanvas {
       tapItem, dismissImage, points: [point], removed: new Set(), time: event.timeStamp,
     };
     if (this.tool === "pen") {
-      const initialY = this.views.indexOf(view) * PAPER_HEIGHT + point[1];
+      const index = this.views.indexOf(view);
+      const initialY = index * PAPER_HEIGHT + point[1];
       const initial = [point[0], initialY, point[2]];
       this.active.pen = {
-        origin, originY: this.views.indexOf(origin) * PAPER_HEIGHT,
-        initial, previous: initial, fromOverflow: !!start,
-        parts: [{ view, index: this.views.indexOf(view), points: [point], painted: 0 }],
-        previews: new Map(),
+        initial, previous: initial, fromOverflow: !!overflow, originIndex: overflow ? index - 1 : index,
+        parts: [{ view, index, points: [point], painted: -1 }],
+        rects: [], previewViews: new Set(), paintedParts: 0,
       };
     }
     this.hover = { view, point };
@@ -848,39 +861,31 @@ export class PaperCanvas {
   }
 
   penPoint(pen, event, pressure) {
+    const rectAt = index => pen.rects[index] ??= this.views[index].surface.getBoundingClientRect();
+    const { clientX, clientY } = event;
     if (pen.fromOverflow && !this.fullScreen) {
-      const point = this.point(pen.origin, event, false, pressure);
-      point[1] = Math.max(0, point[1] + pen.originY);
-      return point;
+      const rect = rectAt(pen.originIndex);
+      return [(clientX - rect.left) / this.scale,
+        Math.max(0, (clientY - rect.top) / this.scale + pen.originIndex * PAPER_HEIGHT), clamp(pressure, 0, 1)];
     }
-    const first = this.views[0].surface.getBoundingClientRect();
-    const x = (event.clientX - first.left) / this.scale;
-    const clientY = event.clientY;
-    let y = 0;
-    if (clientY > first.top) {
-      const lastIndex = this.views.length - 1;
-      let matched = false;
-      for (let index = 0; index <= lastIndex; index++) {
-        const rect = index === 0 ? first : this.views[index].surface.getBoundingClientRect();
-        if (clientY <= rect.bottom) {
-          y = index * PAPER_HEIGHT + (clientY - rect.top) / this.scale;
-          matched = true;
-          break;
-        }
-        if (index < lastIndex) {
-          const next = this.views[index + 1].surface.getBoundingClientRect();
-          if (clientY < next.top) {
-            const boundary = (index + 1) * PAPER_HEIGHT;
-            y = pen.previous[1] <= boundary ? boundary + .01 : boundary;
-            matched = true;
-            break;
-          }
-        }
+    let index = pen.parts.at(-1).index;
+    let rect = rectAt(index);
+    if (clientY < rect.top || clientY > rect.bottom) {
+      let first = 0;
+      let last = this.views.length - 1;
+      while (first < last) {
+        const middle = Math.floor((first + last) / 2);
+        if (clientY <= rectAt(middle).bottom) last = middle;
+        else first = middle + 1;
       }
-      if (!matched) {
-        const lastRect = lastIndex === 0 ? first : this.views[lastIndex].surface.getBoundingClientRect();
-        y = lastIndex * PAPER_HEIGHT + (clientY - lastRect.top) / this.scale;
-      }
+      index = first;
+      rect = rectAt(index);
+    }
+    const x = (clientX - rect.left) / this.scale;
+    let y = Math.max(0, index * PAPER_HEIGHT + (clientY - rect.top) / this.scale);
+    if (index > 0 && clientY < rect.top) {
+      const boundary = index * PAPER_HEIGHT;
+      y = pen.previous[1] <= boundary ? boundary + .01 : boundary;
     }
     return [x, y, clamp(pressure, 0, 1)];
   }
@@ -908,7 +913,7 @@ export class PaperCanvas {
       part.closed = true;
       const index = part.index + (down ? 1 : -1);
       const view = this.views[index] || this.extendPaper(part.view);
-      part = { view, index, points: [[x, PAPER_HEIGHT - edge, pressure]], painted: 0 };
+      part = { view, index, points: [[x, PAPER_HEIGHT - edge, pressure]], painted: -1 };
       pen.parts.push(part);
     }
     part.points.push([clamp(point[0], 0, PAPER_WIDTH),
@@ -1028,13 +1033,19 @@ export class PaperCanvas {
   }
 
   raw(event) {
-    if (event.pointerType !== "touch" && this.active?.id === event.pointerId) this.samples(event);
+    if (this.active?.pen && this.active.id === event.pointerId) this.samples(event);
   }
 
   samples(event) {
-    const events = event.getCoalescedEvents?.();
-    for (const sample of events?.length ? events : [event]) this.addSample(sample);
-    if (events?.length) this.addSample(event);
+    const events = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [event];
+    const raw = event.type === "pointerrawupdate";
+    const active = this.active;
+    // A pointermove can repeat hardware samples already received as raw updates.
+    const rawThrough = raw ? -Infinity : active.rawThrough ?? -Infinity;
+    for (const sample of events.length ? events : [event]) {
+      if (sample.timeStamp > rawThrough) this.addSample(sample);
+    }
+    if (raw) active.rawThrough = active.time;
     this.schedule();
   }
 
@@ -1105,18 +1116,18 @@ export class PaperCanvas {
 
   clearPenPreviews(pen) {
     if (!pen) return;
-    for (const ctx of pen.previews.values()) {
-      ctx.canvas.remove();
-      if (ctx === this.overlay) ctx.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);
-      else ctx.canvas.width = ctx.canvas.height = 1;
+    for (const view of pen.previewViews) {
+      view.preview.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);
     }
   }
 
   cancel() {
-    if (this.active) this.active.view.dirty = true;
-    this.clearPenPreviews(this.active?.pen);
+    const active = this.active;
+    if (active?.removed.size) active.view.dirty = true;
+    this.clearPenPreviews(active?.pen);
     this.active = this.drag = this.hover = null;
-    this.overlay.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);
+    if (active && active.tool !== "select") this.callbacks.endInk();
+    this.toolOverlay?.canvas.remove();
     this.schedule();
   }
 
@@ -1130,9 +1141,7 @@ export class PaperCanvas {
     const active = this.active;
     if (!active) return;
     this.active = this.hover = null;
-    this.overlay.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);
     const { view, tool, color, width, points, removed, tapItem, pen } = active;
-    this.clearPenPreviews(pen);
     if (tapItem && completed) {
       this.tapItem(view, tapItem, event);
     } else if (tool === "pen") {
@@ -1157,6 +1166,9 @@ export class PaperCanvas {
       }
       if (removed.size) this.callbacks.edit(view.page, null, removed);
     }
+    this.clearPenPreviews(pen);
+    this.toolOverlay?.canvas.remove();
+    if (tool !== "select") this.callbacks.endInk();
     this.schedule();
   }
 
@@ -1172,7 +1184,9 @@ export class PaperCanvas {
     view.background = view.surface.style.backgroundImage = "";
     view.ink.canvas.remove();
     view.ink.canvas.width = view.ink.canvas.height = 1;
-    view.ink = null;
+    view.previewCanvas.remove();
+    view.previewCanvas.width = view.previewCanvas.height = 1;
+    view.ink = view.preview = view.previewCanvas = null;
     this.mounted.delete(view);
   }
 
@@ -1325,8 +1339,9 @@ export class PaperCanvas {
 
   paintPage(view, excluded) {
     if (!view.ink) {
-      view.ink = this.createCanvas();
-      view.surface.append(view.ink.canvas);
+      view.ink = this.canvasContext(this.createCanvas("committed-ink"));
+      view.previewCanvas = this.createCanvas("active-ink");
+      view.surface.append(view.ink.canvas, view.previewCanvas);
       this.mounted.add(view);
       view.dirty = true;
       view.coloredItems = null;
@@ -1342,42 +1357,29 @@ export class PaperCanvas {
 
   paintPen(active) {
     const { pen, color, width } = active;
-    for (const part of pen.parts) {
-      if (part.closed && part.finished) continue;
-      let ctx = pen.previews.get(part.view);
-      if (!ctx) {
-        ctx = pen.previews.size ? this.createCanvas() : this.overlay;
-        ctx.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);
-        part.view.surface.append(ctx.canvas);
-        pen.previews.set(part.view, ctx);
+    // The newest point needs a following sample to define its exit midpoint.
+    for (let index = pen.paintedParts; index < pen.parts.length; index++) {
+      const part = pen.parts[index];
+      const { view, points, closed, painted } = part;
+      const end = points.length - (closed ? 0 : 1);
+      if (painted !== end) {
+        if (!view.ink) this.paintPage(view);
+        view.preview ??= this.canvasContext(view.previewCanvas);
+        pen.previewViews.add(view);
+        drawStroke(view.preview, { points, color, width }, this.theme, painted, end);
+        part.painted = end;
       }
-      const { points } = part;
-      ctx.fillStyle = inkColor(color, this.theme);
-      ctx.beginPath();
-      if (!part.tail) {
-        part.tail = points[0];
-        dot(ctx, part.tail, width);
-      }
-      for (; part.painted < points.length - 1; part.painted++) {
-        const next = midpoint(points[part.painted], points[part.painted + 1]);
-        appendCurve(part.tail, points[part.painted], next, point => {
-          drawSegment(ctx, part.tail, point, width);
-          part.tail = point;
-        });
-      }
-      if (part.closed) {
-        const end = points.at(-1);
-        appendCurve(part.tail, end, end, point => {
-          drawSegment(ctx, part.tail, point, width);
-          part.tail = point;
-        });
-        part.finished = true;
-      }
-      ctx.fill();
+      if (closed) pen.paintedParts++;
     }
   }
 
   render(time) {
+    if (this.active?.pen) {
+      this.frame = 0;
+      this.toolOverlay?.canvas.remove();
+      if (!this.active.tapItem && !this.active.dismissImage) this.paintPen(this.active);
+      return;
+    }
     if (this.fitPending && !this.interacting) this.fit();
     this.updateGesture();
     this.frame = 0;
@@ -1386,10 +1388,9 @@ export class PaperCanvas {
     const start = Math.max(0, this.indexAt(scrollTop) - 1);
     const end = this.indexAt(scrollTop + clientHeight) + 1;
     const active = this.active;
-    const overlayView = active?.pen ? null : active?.view || this.hover?.view;
+    const overlayView = active?.tool === "lasso" ? active.view : this.tool === "eraser" ? this.hover?.view : null;
     const visible = new Set(this.views.slice(start, end + 1));
     if (overlayView) visible.add(overlayView);
-    if (active?.pen) for (const part of active.pen.parts) visible.add(part.view);
     if (this.editing) visible.add(this.editing.view);
     for (const view of this.mounted) {
       if (!visible.has(view)) this.unmount(view);
@@ -1399,15 +1400,11 @@ export class PaperCanvas {
     }
     this.renderSelection();
 
-    const ctx = this.overlay;
-    if (active?.pen && !active.tapItem && !active.dismissImage) {
-      this.paintPen(active);
-      return;
-    }
     if (!overlayView) {
-      ctx.canvas.remove();
+      this.toolOverlay?.canvas.remove();
       return;
     }
+    const ctx = this.toolOverlay ??= this.canvasContext(this.createCanvas("tool-overlay"));
     if (ctx.canvas.parentNode !== overlayView.surface) overlayView.surface.append(ctx.canvas);
 
     ctx.clearRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT);

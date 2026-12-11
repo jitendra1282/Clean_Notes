@@ -4,6 +4,7 @@ const STORES = ["folders", "notes", "pages", "meta"];
 const DATABASE = `clean-notes:${new URL("./", import.meta.url).pathname}`;
 const BACKUP_FORMAT = "clean-notes";
 const BACKUP_VERSION = 3;
+const INK_SAVE_DELAY = 1000;
 
 export const TEMPLATES = Object.freeze({
   plain: "Plain",
@@ -64,6 +65,8 @@ export class Library {
     this.onStatus = onStatus;
     this.pending = new Map();
     this.saving = false;
+    this.drawing = false;
+    this.saveTimer = 0;
   }
 
   static async open(onStatus, seed) {
@@ -94,23 +97,50 @@ export class Library {
   }
 
   save(changes) {
+    const wasEmpty = !this.pending.size;
     for (const change of changes) this.pending.set(`${change.store}:${change.id}`, change);
-    void this.flush();
+    if (this.drawing || this.saveTimer) {
+      if (wasEmpty && this.pending.size) this.onStatus("pending");
+    } else {
+      void this.flush();
+    }
+  }
+
+  beginInk() {
+    this.drawing = true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = 0;
+  }
+
+  endInk() {
+    this.drawing = false;
+    if (!this.pending.size) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = 0;
+      void this.flush();
+    }, INK_SAVE_DELAY);
+  }
+
+  flushNow() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = 0;
+    return this.flush();
   }
 
   async flush() {
-    if (this.saving || !this.pending.size) return;
+    if (this.saving || this.drawing || this.saveTimer || !this.pending.size) return;
     this.saving = true;
     this.onStatus("saving");
     try {
-      while (this.pending.size) {
+      // A stroke can begin while an earlier transaction is still completing.
+      while (!this.drawing && !this.saveTimer && this.pending.size) {
         const batch = [...this.pending];
         await this.write(batch.map(([, change]) => change));
         for (const [key, change] of batch) {
           if (this.pending.get(key) === change) this.pending.delete(key);
         }
       }
-      this.onStatus("saved");
+      this.onStatus(this.pending.size ? "pending" : "saved");
     } catch (error) {
       this.onStatus("error", error);
     } finally {

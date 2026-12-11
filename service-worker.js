@@ -1,5 +1,5 @@
 const CACHE_PREFIX = `clean-notes:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v9`;
+const CACHE_NAME = `${CACHE_PREFIX}v10`;
 const SHELL = [
   "./index.html", "./styles.css", "./db.js", "./canvas.js", "./app.js", "./starter.js",
   "./attachments.js", "./pdf.js",
@@ -14,6 +14,7 @@ self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(SHELL.map(path => new Request(path, { cache: "reload" })));
+    await self.skipWaiting();
   })());
 });
 

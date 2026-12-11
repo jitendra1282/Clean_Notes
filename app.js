@@ -45,6 +45,8 @@ let sidebarClosed = SMALL_SCREEN.matches;
 
 const paper = new PaperCanvas($("viewport"), {
   edit: editStrokes,
+  beginInk: () => library?.beginInk(),
+  endInk: () => library?.endInk(),
   penStroke: editPenStroke,
   overflowPage: appendOverflowPage,
   focus: focusPage,
@@ -124,7 +126,7 @@ function preventPaperSelection(event) {
 function setSaveStatus(state, error) {
   $("save-status").dataset.state = state;
   $("save-label").textContent = {
-    saved: "Saved locally", saving: "Saving…", error: "Save failed",
+    saved: "Saved locally", pending: "Changes pending", saving: "Saving…", error: "Save failed",
   }[state];
   $("save-status").title = error ? "Export a backup to keep unsaved edits. Saving retries on the next edit." : "";
   if (error) console.error("IndexedDB save failed", error);
@@ -383,7 +385,7 @@ function registerPageChanges(note, edits, blank = null) {
   if (blank) changes.push(put("pages", blank));
   library.save(changes);
   if (note === activeNote) {
-    for (const { record, stroke } of edits) paper.updatePage(record, stroke);
+    for (const { record, strokes } of edits) paper.updatePage(record, strokes);
     if (blank || edits.some(edit => edit.record === page)) renderPageControls();
   }
   if (blank || top?.id !== note.id) renderLibrary();
@@ -391,7 +393,7 @@ function registerPageChanges(note, edits, blank = null) {
 
 function registerActivity(note, record, { stroke, addedContent = false } = {}) {
   const blank = addedContent && note.pageIds.at(-1) === record.id ? addBlankPage(note, record.template) : null;
-  registerPageChanges(note, [{ record, stroke }], blank);
+  registerPageChanges(note, [{ record, strokes: stroke ? [stroke] : undefined }], blank);
 }
 
 function applyHistory(entries, insert, deleted) {
@@ -452,7 +454,8 @@ function editStrokes(record, stroke, removed, completed = false) {
   if (!stroke && !deleted.length) return;
   if (stroke) stroke = orderedStroke(record, stroke);
   const added = stroke ? [{ index: record.strokes.length - deleted.length, stroke }] : [];
-  applyStrokeHistory(activeNote, record, added, deleted);
+  if (stroke && !deleted.length) record.strokes.push(stroke);
+  else applyStrokeHistory(activeNote, record, added, deleted);
   saveEdit(activeNote, record, { added, removed: deleted }, { stroke, addedContent: !!stroke && completed });
 }
 
@@ -480,7 +483,7 @@ function editPenStroke(parts, color, width, completed) {
     record.splitStrokes[id] = strokes;
     pushPageHistory(note, record, marker);
   }
-  registerPageChanges(note, [...pages.keys()].map(record => ({ record })));
+  registerPageChanges(note, [...pages].map(([record, strokes]) => ({ record, strokes })));
 }
 
 function editItems(note, record, items, removals = []) {
@@ -1559,11 +1562,10 @@ function connectControls() {
   window.addEventListener("blur", () => { paper.space = false; });
   window.addEventListener("online", () => { void library?.flush(); });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      paper.finishText();
-      paper.finish();
-    }
-    void library?.flush();
+    if (!document.hidden) return;
+    paper.finishText();
+    paper.finish();
+    void library?.flushNow();
   });
   $("sidebar").addEventListener("scroll", () => closeMenu(), true);
   const closeSidebarInDrawer = event => { if (event.matches) setSidebar(true); };

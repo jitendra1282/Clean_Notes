@@ -4,7 +4,7 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 
 ## Versions
 
-**Current version in this checkout is v9.**
+**Current version in this checkout is v10.**
 
 | Version | Changes | Source archive |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 | [v3](https://github.com/jitendra1282/Clean_Notes/tree/v3) | Append a blank page when content is added to the last page, delete individual pages, zoom with buttons, and refit on rotation. | [Download v3 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v3.zip) |
 | [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
 | [v1](https://github.com/jitendra1282/Clean_Notes/tree/v1) | Offline handwriting, stroke eraser, circle-to-erase, subjects, paper templates, dark study mode, and local backups. | [Download v1 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v1.zip) |
+
+v10 captures the start of each stroke as soon as the pen touches the page. It draws live ink on a separate high-resolution canvas and uses coalesced pen samples to smooth curves where the browser provides them. IndexedDB saves after one second of idle time, postpones saving when a new stroke begins, and flushes pending changes when the app goes into the background.
 
 v8 carries strokes across page breaks and groups the segments into one undo or redo action.
 
@@ -24,7 +26,13 @@ GitHub access to this repository is required. Version archives contain the app s
 
 ## Run locally
 
-From the repository root, serve the files with any static HTTP server. For example, run `python3 -m http.server 8000`, then open `http://localhost:8000/`. Service workers require HTTPS or localhost.
+From the repository root, start a local web server.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Press **Ctrl+C** in the server terminal to stop it. Service workers require HTTPS or a local loopback address.
 
 ## GitHub Pages and iPad installation
 
@@ -47,4 +55,4 @@ The app requests persistent storage at startup. The browser decides whether to g
 - Use **Share** for a single PDF of the entire note, including the paper, attachments, and handwriting. The app opens the device share sheet when file sharing is supported and downloads the PDF otherwise. **Export** still offers the browser’s print dialog and PNG exports, including a ZIP for multiple pages. PDFs use light paper and PNG exports use the current paper theme.
 - Select **Export all notes (.json)** to save folders, notes, pages, attachments, and per-page undo and redo history. **Import notes (.json)** adds copies to the current library.
 
-The service worker downloads an update when Clean Notes opens online. Close any windows using the old version, then reopen Clean Notes to use the update. Notes stay in IndexedDB on the same site.
+The service worker downloads updates when Clean Notes opens online. If the old version is still on screen after the update downloads, reload the page or reopen Clean Notes from the Home Screen. Notes stay in IndexedDB on the same site.
