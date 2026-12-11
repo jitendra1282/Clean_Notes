@@ -227,9 +227,29 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
   background: var(--paper-light);
   background-size: 100% 100%;
 }
-.paper canvas, .page-items { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.paper canvas, .page-items, .image-tags { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .paper canvas { display: block; z-index: 2; }
 .page-items { z-index: 1; }
+.image-tags { z-index: 3; }
+.image-tag {
+  --tag-size: calc(30px / var(--paper-scale));
+  position: absolute;
+  left: max(var(--tag-size), var(--image-right));
+  top: min(var(--image-top), calc(100% - var(--tag-size)));
+  display: grid;
+  place-items: center;
+  width: var(--tag-size);
+  height: var(--tag-size);
+  transform: translateX(-100%);
+  padding: 0;
+  border: calc(1px / var(--paper-scale)) solid #3458df55;
+  border-radius: calc(6px / var(--paper-scale));
+  background: #f6f8fcf2;
+  color: #3155bf;
+  pointer-events: auto;
+}
+.image-tag svg { width: calc(16px / var(--paper-scale)); height: calc(16px / var(--paper-scale)); }
+.image-tag:hover { background: #e9eeff; }
 .page-item { position: absolute; }
 .page-text { overflow: hidden; white-space: pre; }
 .editor.dark { background: radial-gradient(ellipse at 50% 0, #e5eaf3, #dce4ef 78%); }
@@ -242,7 +262,7 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .add-page { flex: none; color: var(--accent-dark); }
 .item-selection {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   border: calc(1.5px / var(--paper-scale)) solid #6688ff;
   pointer-events: none;
 }
@@ -275,7 +295,7 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .resize-handle[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
 .resize-handle[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
 .resize-handle[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
-.text-selection:not(.editing) .move-handle { display: grid; }
+.image-selection .move-handle, .text-selection:not(.editing) .move-handle { display: grid; }
 .text-selection:not(.editing) .move-border { display: block; }
 .move-handle {
   z-index: 2;
@@ -330,7 +350,10 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 }
 .item-actions button { min-height: 34px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 650; }
 .item-actions button:hover { background: var(--selected); }
-#delete-item { color: #a12e43; }
+#delete-item { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: #a12e43; }
+#delete-item svg { width: 15px; height: 15px; }
+.item-actions[data-item="image"] #delete-item { background: #fff0f2; color: #9b263d; }
+.item-actions[data-item="image"] #delete-item:hover { background: #ffdfe5; }
 .item-font-sizes { display: flex; align-items: center; padding: 0 2px; border-inline: 1px solid var(--line); }
 .item-font-sizes button { min-width: 27px; padding: 0 5px; }
 .item-font-sizes button[aria-pressed="true"] { background: var(--selected); color: var(--accent-dark); }
@@ -399,7 +422,17 @@ dialog label { display: grid; gap: 6px; margin-top: 12px; color: #455671; font-s
 dialog input, dialog select, dialog textarea { width: 100%; min-height: 41px; padding: 8px; border: 1px solid #cbd6e7; border-radius: 7px; background: #f9fbff; color: #202a3e; font-size: 16px; }
 dialog textarea { resize: vertical; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.toast { position: fixed; z-index: 12; right: max(env(safe-area-inset-right), 16px); bottom: calc(env(safe-area-inset-bottom) + 72px); max-width: min(370px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 9px; background: #263550; color: #fff; box-shadow: 0 3px 12px #26355030; font-size: 13px; line-height: 1.4; pointer-events: none; }
+.toast { position: fixed; z-index: 12; display: flex; align-items: center; gap: 12px; right: max(env(safe-area-inset-right), 16px); bottom: calc(env(safe-area-inset-bottom) + 72px); max-width: min(370px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 9px; background: #263550; color: #fff; box-shadow: 0 3px 12px #26355030; font-size: 13px; line-height: 1.4; pointer-events: none; }
+
+.toast-action {
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: #dce8ff;
+  font-weight: 700;
+  pointer-events: auto;
+}
+.toast-action:hover { background: #ffffff26; }
 
 @media (max-width: 960px) {
   :root { --sidebar-width: 228px; }

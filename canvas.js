@@ -315,18 +315,20 @@ export class PaperCanvas {
     const frame = document.createElement("div");
     const surface = document.createElement("div");
     const items = document.createElement("div");
+    const imageTags = document.createElement("div");
     sheet.className = "note-sheet";
     header.className = "page-header";
     badge.className = "page-badge";
     frame.className = "page-frame";
     surface.className = "paper";
     items.className = "page-items";
-    surface.append(items);
+    imageTags.className = "image-tags";
+    surface.append(items, imageTags);
     frame.append(surface);
     const deleteButton = this.callbacks.deleteButton(page);
     header.append(badge, deleteButton);
     sheet.append(header, frame);
-    const view = { page, sheet, header, badge, deleteButton, frame, surface, items, dirty: true };
+    const view = { page, sheet, header, badge, deleteButton, frame, surface, items, imageTags, dirty: true };
     this.views.push(view);
     this.stack.insertBefore(sheet, this.addButton);
     if (update) {
@@ -601,10 +603,23 @@ export class PaperCanvas {
     this.schedule();
   }
 
+  deselect() {
+    const image = this.selectedItem?.type === "image";
+    this.select(null);
+    if (image) {
+      this.callbacks.resumeDrawing();
+      this.viewport.focus({ preventScroll: true });
+    }
+  }
+
   tapItem(view, item, event) {
+    if (!item) {
+      this.deselect();
+      return;
+    }
     const previous = this.lastTap;
     this.select(view.page, item);
-    if (item?.type !== "text") return;
+    if (item.type !== "text") return;
     const position = this.local(event);
     if (previous?.item === item && previous.view === view
       && event.timeStamp - previous.time < 360 && distance(position, previous.position) < 25) {
@@ -727,11 +742,12 @@ export class PaperCanvas {
     }
     const view = this.viewAt(event);
     if (!view) {
-      this.select(null);
+      this.deselect();
       return;
     }
     const point = this.point(view, event, true, event.pressure || .5);
     const hit = this.itemAt(view, point);
+    const dismissImage = this.selectedItem?.type === "image" && !hit;
     const canSelect = this.tool === "select" || (touch && this.pencilOnly);
     const canDrag = canSelect || (event.pointerType === "mouse" && this.tool === "pen");
     if (hit?.type === "image" && ((canDrag && hit === this.selectedItem) || (this.tool === "select" && !touch))) {
@@ -749,12 +765,16 @@ export class PaperCanvas {
     this.viewport.setPointerCapture(event.pointerId);
     const tapItem = this.tool === "select" || (this.tool === "pen" && (hit?.type === "text" || event.pointerType !== "pen"))
       ? hit : null;
-    if (!tapItem || tapItem !== this.selectedItem) this.select(null);
     this.callbacks.focus(view.page);
-    if (this.tool === "select" && !tapItem) return;
+    if (this.tool === "select" && !tapItem) {
+      this.deselect();
+      return;
+    }
+    if (dismissImage) this.deselect();
+    else if (!tapItem || tapItem !== this.selectedItem) this.select(null);
     this.active = {
       id: event.pointerId, view, touch, tool: this.tool, color: this.color, width: this.width,
-      tapItem, points: [point], removed: new Set(), painted: 0, time: event.timeStamp,
+      tapItem, dismissImage, points: [point], removed: new Set(), painted: 0, time: event.timeStamp,
     };
     this.hover = { view, point };
     if (this.tool === "eraser") this.erase(point, point);
@@ -880,7 +900,10 @@ export class PaperCanvas {
     const last = active.points.at(-1);
     const pressure = ending ? last[2] : event.pressure || .5;
     const point = this.point(active.view, event, active.tool === "pen" || active.tool === "select", pressure);
-    if (active.tapItem && distance(active.points[0], point) * this.scale > 4) active.tapItem = null;
+    if ((active.tapItem || active.dismissImage) && distance(active.points[0], point) * this.scale > 4) {
+      active.tapItem = null;
+      active.dismissImage = false;
+    }
     const length = distance(last, point);
     if (length < .18 && (length === 0 || Math.abs(last[2] - pressure) < .025)) return;
     active.points.push(point);
@@ -951,7 +974,7 @@ export class PaperCanvas {
     if (tapItem && completed) {
       this.tapItem(view, tapItem, event);
     } else if (tool === "pen") {
-      this.callbacks.edit(view.page, { color, width, points }, removed, completed);
+      if (!active.dismissImage) this.callbacks.edit(view.page, { color, width, points }, removed, completed);
     } else {
       if (tool === "lasso" && points.length >= 3) {
         const bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -981,6 +1004,8 @@ export class PaperCanvas {
 
   unmount(view) {
     view.items.replaceChildren();
+    view.imageTags.replaceChildren();
+    view.tags = null;
     view.visibleItems = view.coloredItems = view.nodes = null;
     view.background = view.surface.style.backgroundImage = "";
     view.ink.canvas.remove();
@@ -989,10 +1014,30 @@ export class PaperCanvas {
     this.mounted.delete(view);
   }
 
+  imageTag(view, image) {
+    const tag = document.createElement("button");
+    tag.type = "button";
+    tag.className = "image-tag";
+    tag.setAttribute("aria-label", "Select image");
+    tag.title = "Select image";
+    tag.style.setProperty("--image-right", `${image.x + image.width}px`);
+    tag.style.setProperty("--image-top", `${image.y}px`);
+    tag.append(this.callbacks.imageIcon());
+    tag.onpointerdown = event => event.stopPropagation();
+    tag.onclick = () => {
+      if (this.active || this.drag || this.gesture || !this.finishText()) return;
+      this.stopZoom();
+      this.select(view.page, image);
+      this.viewport.focus({ preventScroll: true });
+    };
+    return tag;
+  }
+
   renderItems(view) {
     if (view.visibleItems !== view.page.items) {
       view.visibleItems = view.page.items;
       view.nodes = new Map();
+      view.tags = new Map();
       view.items.replaceChildren(...view.page.items.map(item => {
         const node = document.createElement(item.type === "image" ? "img" : "div");
         node.className = "page-item";
@@ -1000,6 +1045,7 @@ export class PaperCanvas {
           node.src = item.src;
           node.alt = "Image attachment";
           node.draggable = false;
+          view.tags.set(item.id, this.imageTag(view, item));
         } else {
           node.classList.add("page-text");
           this.renderText(node, item);
@@ -1008,6 +1054,7 @@ export class PaperCanvas {
         view.nodes.set(item.id, node);
         return node;
       }));
+      view.imageTags.replaceChildren(...view.tags.values());
     }
     if (this.drag?.view === view && this.drag.preview) {
       const node = view.nodes.get(this.drag.item.id);
@@ -1058,6 +1105,12 @@ export class PaperCanvas {
   renderSelection() {
     const item = this.editing?.preview || this.drag?.preview || this.selectedItem;
     const view = this.selected?.view;
+    const tag = item?.type === "image" ? view?.tags?.get(item.id) : null;
+    if (tag !== this.hiddenTag) {
+      if (this.hiddenTag) this.hiddenTag.hidden = false;
+      if (tag) tag.hidden = true;
+      this.hiddenTag = tag;
+    }
     if (!item || !view?.ink) {
       this.actions.hidden = true;
       this.selection.remove();
@@ -1066,6 +1119,13 @@ export class PaperCanvas {
     if (this.selection.parentNode !== view.surface) view.surface.append(this.selection);
     this.positionItem(this.selection, item);
     const text = item.type === "text";
+    if (this.actions.dataset.item !== item.type) {
+      this.actions.dataset.item = item.type;
+      this.actions.setAttribute("aria-label", text ? "Text box actions" : "Image actions");
+      const remove = document.getElementById("delete-item");
+      remove.querySelector("span").textContent = text ? "Delete" : "Remove";
+      remove.setAttribute("aria-label", text ? "Delete text box" : "Remove image");
+    }
     this.selection.classList.toggle("image-selection", !text);
     this.selection.classList.toggle("text-selection", text);
     this.selection.classList.toggle("editing", !!this.editing);
@@ -1095,8 +1155,8 @@ export class PaperCanvas {
     const width = this.actions.offsetWidth;
     const height = this.actions.offsetHeight;
     const x = clamp(box.left, area.left + 4, area.right - width - 4);
-    const clearance = text && !this.editing ? 17 : 6;
-    const y = box.top - height - clearance >= area.top ? box.top - height - clearance : box.bottom + 8;
+    const above = box.top - height - (this.editing ? 6 : 17);
+    const y = !text || above >= area.top ? above : box.bottom + 8;
     this.actions.style.left = `${x}px`;
     this.actions.style.top = `${clamp(y, area.top + 4, area.bottom - height - 4)}px`;
   }
@@ -1140,7 +1200,7 @@ export class PaperCanvas {
       return;
     }
     if (ctx.canvas.parentNode !== overlayView.surface) overlayView.surface.append(ctx.canvas);
-    if (active?.tool === "pen" && !active.tapItem) {
+    if (active?.tool === "pen" && !active.tapItem && !active.dismissImage) {
       const { points, color, width } = active;
       ctx.fillStyle = inkColor(color, this.theme);
       ctx.beginPath();

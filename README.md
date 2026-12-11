@@ -4,10 +4,11 @@ Clean Notes is an offline-first handwriting notebook for engineering lectures an
 
 ## Versions
 
-**Current version in this checkout is v4.**
+**Current version in this checkout is v5.**
 
 | Version | Changes | Source archive |
 | --- | --- | --- |
+| [v5](https://github.com/jitendra1282/Clean_Notes/tree/v5) | Select images by their corner tags, move and resize them, and remove them with the selection bar or keyboard. Restore a removal with Undo. | [Download v5 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v5.zip) |
 | [v4](https://github.com/jitendra1282/Clean_Notes/tree/v4) | Drag and resize text boxes, edit inline, change font size from the selection bar, and delete pages from the footer. | [Download v4 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v4.zip) |
 | [v3](https://github.com/jitendra1282/Clean_Notes/tree/v3) | Append a blank page when content is added to the last page, delete individual pages, zoom with buttons, and refit on rotation. | [Download v3 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v3.zip) |
 | [v2](https://github.com/jitendra1282/Clean_Notes/tree/v2) | Scroll through a continuous page stack, attach images and text, and share an entire note as a PDF. | [Download v2 ZIP](https://github.com/jitendra1282/Clean_Notes/archive/refs/tags/v2.zip) |
@@ -35,7 +36,7 @@ The app requests persistent storage at startup. The browser decides whether to g
 - Scroll through all pages in a note. Finishing a pen stroke or adding an image or text box on the last page creates one blank page with the same paper template. Use **Add Page** below the stack or **New page** in the footer to add one directly. To remove a page, tap the trash icon beside its page number or in the footer and confirm. Every note keeps at least one page. The footer lets you jump to a page or switch between light and dark paper.
 - Use **Insert Image** to attach photos or files. Use **Text / Paste** to create a text box or paste from the system clipboard. You can also use the system Paste command directly on a page. The current ink color applies to new text boxes, and text boxes have three font sizes.
 - Tap a text box to select it, then drag its top handle or border to move it. Resize with the right, bottom, or bottom-right handles. Double-tap the box or choose **Edit** to type on the page. The box grows as you add lines, and tapping outside saves the edit. Use **S**, **M**, or **L** to change the font size.
-- Use the pointer tool to select or drag an image, or tap it with a finger in Pencil only mode. Drag an image corner to resize it. Use the selected item’s actions to copy, paste, duplicate, or delete it. Pen and eraser tools work above the attachments.
+- Use **Select / Move Objects** or tap the image’s corner tag to select it. Drag the top handle to move it or a corner to resize it. The floating bar offers **Copy**, **Paste**, **Duplicate**, and **Remove**. A connected keyboard can remove the selected image with **Backspace** or **Delete**. The **Undo** toast stays visible for four seconds. Tap blank paper to return to the previous drawing tool.
 - Use **Share** for a single PDF of the entire note, including the paper, attachments, and handwriting. The app opens the device share sheet when file sharing is supported and downloads the PDF otherwise. **Export** still offers the browser’s print dialog and PNG exports, including a ZIP for multiple pages. PDFs use light paper and PNG exports use the current paper theme.
 - Select **Export all notes (.json)** to save folders, notes, pages, attachments, and per-page undo and redo history. **Import notes (.json)** adds copies to the current library.
 

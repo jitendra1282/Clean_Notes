@@ -27,6 +27,7 @@ let notePages = [];
 let pageRequest = 0;
 let openingPages = null;
 let tool = "pen";
+let previousTool = tool;
 let color = "ink";
 let width = 1;
 let menuAnchor = null;
@@ -46,6 +47,8 @@ const paper = new PaperCanvas($("viewport"), {
   focus: focusPage,
   deleteButton: pageDeleteButton,
   moveIcon: () => icon("move"),
+  imageIcon: () => icon("image"),
+  resumeDrawing,
   changeText: changeTextBox,
   textOverflow: () => toast("This text is too long for one page. Shorten it or choose a smaller font."),
   moveItem,
@@ -90,11 +93,22 @@ function setSaveStatus(state, error) {
   if (error) console.error("IndexedDB save failed", error);
 }
 
-function toast(message) {
+function toast(message, undo) {
   clearTimeout(toastTimer);
-  $("toast").textContent = message;
-  $("toast").hidden = false;
-  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3800);
+  const notification = $("toast");
+  notification.replaceChildren(element("span", null, message));
+  if (undo) {
+    const button = element("button", "toast-action", "Undo");
+    button.type = "button";
+    button.onclick = () => {
+      clearTimeout(toastTimer);
+      notification.hidden = true;
+      void undo().catch(report);
+    };
+    notification.append(button);
+  }
+  notification.hidden = false;
+  toastTimer = setTimeout(() => { notification.hidden = true; }, undo ? 4000 : 3800);
 }
 
 function report(error) {
@@ -207,6 +221,19 @@ function renderPageControls() {
   $("undo").disabled = !page.undo.length;
   $("redo").disabled = !page.redo.length;
   $("clear").disabled = !page.strokes.length;
+}
+
+function chooseTool(next) {
+  if (next === "select") {
+    if (tool === "select") next = previousTool;
+    else previousTool = tool;
+  }
+  tool = next;
+  renderTools();
+}
+
+function resumeDrawing() {
+  if (tool === "select") chooseTool(previousTool);
 }
 
 function renderTools() {
@@ -360,7 +387,9 @@ function editItems(note, record, items, removals = []) {
   const added = items.map((item, index) => ({ index: first + index, item }));
   record.items = [...record.items];
   applyHistory(record.items, added, removed);
-  saveEdit(note, record, { target: "items", added, removed }, { addedContent: items.length > 0 && !removals.length });
+  const action = { target: "items", added, removed };
+  saveEdit(note, record, action, { addedContent: items.length > 0 && !removals.length });
+  return action;
 }
 
 function imageLayout(item) {
@@ -386,24 +415,27 @@ function moveItem(record, before, after) {
   saveEdit(activeNote, record, { target: "image-layout", id: before.id, before: imageLayout(before), after: layout });
 }
 
-function historyStep(undoing) {
-  if (!paper.finishText()) return;
-  paper.finish();
-  if (!page) return;
-  const source = undoing ? page.undo : page.redo;
-  const target = undoing ? page.redo : page.undo;
+function stepPageHistory(note, record, undoing) {
+  const source = undoing ? record.undo : record.redo;
+  const target = undoing ? record.redo : record.undo;
   const action = source.pop();
   if (!action) return;
   if (action.target === "image-layout") {
-    updateImageLayout(page, action.id, undoing ? action.before : action.after);
+    updateImageLayout(record, action.id, undoing ? action.before : action.after);
   } else {
     const { added, removed } = action;
-    const entries = action.target === "items" ? (page.items = [...page.items]) : page.strokes;
+    const entries = action.target === "items" ? (record.items = [...record.items]) : record.strokes;
     if (undoing) applyHistory(entries, removed, added);
     else applyHistory(entries, added, removed);
   }
   target.push(action);
-  registerActivity(activeNote, page);
+  registerActivity(note, record);
+}
+
+function historyStep(undoing) {
+  if (!paper.finishText()) return;
+  paper.finish();
+  if (page) stepPageHistory(activeNote, page, undoing);
 }
 
 function addBlankPage(note, template) {
@@ -466,18 +498,26 @@ function attachmentTarget(record = page) {
   return { note: activeNote, pageId: record.id, y: paper.insertionY(record), color };
 }
 
+function visiblePage(note, pageId) {
+  return activeNote === note && notePages.find(record => record.id === pageId);
+}
+
+async function readAttachmentPage(note, pageId) {
+  const record = await library.read("pages", pageId);
+  if (activeNote === note && openingPages) await openingPages;
+  if (!record || !notes.includes(note) || !note.pageIds.includes(pageId)) return null;
+  return visiblePage(note, pageId) || record;
+}
+
 async function insertItems(target, items) {
   if (!target || !items.length) return;
   const { note, pageId } = target;
-  const current = () => activeNote === note && notePages.find(record => record.id === pageId);
-  const record = current() || await library.read("pages", pageId);
-  if (activeNote === note && openingPages) await openingPages;
-  if (!record || !notes.includes(note) || !note.pageIds.includes(pageId)) return;
-  const destination = current() || record;
-  destination.items ??= [];
-  editItems(note, destination, items);
-  if (current() && page === destination && !paper.active && !paper.drag) {
-    paper.select(destination, items.at(-1));
+  const record = visiblePage(note, pageId) || await readAttachmentPage(note, pageId);
+  if (!record) return;
+  record.items ??= [];
+  editItems(note, record, items);
+  if (activeNote === note && page === record && !paper.active && !paper.drag) {
+    paper.select(record, items.at(-1));
   }
 }
 
@@ -665,13 +705,33 @@ function duplicateItem() {
   paper.select(record, copy);
 }
 
+async function restoreRemovedImage(note, pageId, entry) {
+  const record = visiblePage(note, pageId) || await readAttachmentPage(note, pageId);
+  if (!record || record.items.some(item => item.id === entry.item.id)) return;
+  const last = record.undo.at(-1);
+  if (last?.target === "items" && !last.added.length && last.removed.length === 1
+    && last.removed[0].item.id === entry.item.id) {
+    stepPageHistory(note, record, true);
+  } else {
+    // Preserve later edits by recording the restoration at the image's former layer.
+    const index = Math.min(entry.index, record.items.length);
+    const added = [{ index, item: entry.item }];
+    record.items = [...record.items];
+    applyHistory(record.items, added, []);
+    saveEdit(note, record, { target: "items", added, removed: [] });
+  }
+}
+
 function deleteItem() {
   if (!paper.finishText()) return;
   const item = paper.selectedItem;
-  if (item) {
-    const record = paper.selectedPage;
-    focusPage(record);
-    editItems(activeNote, record, [], [item]);
+  if (!item) return;
+  const note = activeNote;
+  const record = paper.selectedPage;
+  focusPage(record);
+  const action = editItems(note, record, [], [item]);
+  if (item.type === "image" && action) {
+    toast("Image removed", () => restoreRemovedImage(note, record.id, action.removed[0]));
   }
 }
 
@@ -1165,14 +1225,16 @@ function handleKeys(event) {
     return;
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const shortcut = { p: "pen", e: "eraser", l: "lasso" }[key];
-  if (shortcut) {
-    tool = shortcut;
-    renderTools();
+  if ((key === "backspace" || key === "delete") && paper.selectedItem?.type === "image") {
+    event.preventDefault();
+    deleteItem();
+    return;
   }
+  const shortcut = { p: "pen", e: "eraser", l: "lasso", s: "select" }[key];
+  if (shortcut) chooseTool(shortcut);
   if (key === "escape") {
     paper.cancel();
-    paper.select(null);
+    paper.deselect();
   }
   if (event.code === "Space" && !event.target.closest("button")) {
     event.preventDefault();
@@ -1231,8 +1293,7 @@ function connectControls() {
   };
   for (const button of toolButtons) button.onclick = () => {
     paper.finish();
-    tool = button.dataset.tool;
-    renderTools();
+    chooseTool(button.dataset.tool);
   };
   for (const button of swatches) button.onclick = () => {
     paper.finish();

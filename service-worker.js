@@ -1,5 +1,5 @@
 const CACHE_PREFIX = `clean-notes:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v4`;
+const CACHE_NAME = `${CACHE_PREFIX}v5`;
 const SHELL = [
   "./index.html", "./styles.css", "./db.js", "./canvas.js", "./app.js", "./starter.js",
   "./attachments.js", "./pdf.js",
