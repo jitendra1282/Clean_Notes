@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 627" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, sans-serif">
+<title id="title">System architecture</title>
+<desc id="desc">The browser keeps the editing, storage, and export paths local.</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#607b98"/></marker></defs>
+<rect x="0" y="0" width="1120" height="627" rx="22" fill="#f7f9fd" stroke="none"/>
+<text x="32" y="52" fill="#182b45" font-size="32" font-weight="700" text-anchor="start">System architecture</text>
+<text x="34" y="79" fill="#4d617b" font-size="14" font-weight="400" text-anchor="start">The browser keeps the editing, storage, and export paths local.</text>
+<rect x="24" y="112" width="1072" height="160" rx="16" fill="#eef3fb" stroke="none"/>
+<rect x="24" y="309" width="1072" height="280" rx="16" fill="#eff5f7" stroke="none"/>
+<text x="39" y="137" fill="#324e72" font-size="11" font-weight="700" text-anchor="start">INPUT AND DOCUMENT STATE</text>
+<text x="39" y="334" fill="#324e72" font-size="11" font-weight="700" text-anchor="start">OFFLINE RESOURCES, STORAGE AND EXPORT</text>
+<path d="M248 200 L285 200" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M510 200 L547 200" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M772 200 L809 200" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M921 252 L921 354" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M660 252 L660 354" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M809 423 L772 423" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<path d="M248 423 L284 423" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M399 355 L399 282 L575 282 L575 251" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<path d="M660 471 L660 508" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="584" y="300" fill="#4d617b" font-size="12" font-weight="400" text-anchor="start">cached shell</text>
+<text x="812" y="501" fill="#4d617b" font-size="12" font-weight="400" text-anchor="start">Solid arrows show data or control flow.</text>
+<text x="812" y="522" fill="#4d617b" font-size="12" font-weight="400" text-anchor="start">Dashed lines show cached resources</text>
+<text x="812" y="540" fill="#4d617b" font-size="12" font-weight="400" text-anchor="start">or snapshot reads.</text>
+<rect x="39" y="148" width="209" height="104" rx="14" fill="#ffffff" stroke="#aab9cd"/>
+<rect x="53" y="162" width="181" height="22" rx="5" fill="#edf1f6" stroke="none"/>
+<text x="62" y="178" fill="#374e6a" font-size="12" font-weight="650" text-anchor="start">DEVICE</text>
+<text x="55" y="210" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Pointer input</text>
+<text x="55" y="235" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Pencil, touch, and mouse</text>
+<rect x="285" y="148" width="225" height="104" rx="14" fill="#ffffff" stroke="#8ca9e0"/>
+<rect x="299" y="162" width="197" height="22" rx="5" fill="#e9f0ff" stroke="none"/>
+<text x="308" y="178" fill="#244e9d" font-size="12" font-weight="650" text-anchor="start">CANVAS.JS</text>
+<text x="301" y="210" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Two-layer ink engine</text>
+<text x="301" y="235" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Preview and committed ink</text>
+<rect x="547" y="148" width="225" height="104" rx="14" fill="#ffffff" stroke="#8ca9e0"/>
+<rect x="561" y="162" width="197" height="22" rx="5" fill="#e9f0ff" stroke="none"/>
+<text x="570" y="178" fill="#244e9d" font-size="12" font-weight="650" text-anchor="start">APP.JS</text>
+<text x="563" y="210" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Client UI and history</text>
+<text x="563" y="235" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Page state and stroke groups</text>
+<rect x="809" y="148" width="225" height="104" rx="14" fill="#ffffff" stroke="#80b7aa"/>
+<rect x="823" y="162" width="197" height="22" rx="5" fill="#e5f4f0" stroke="none"/>
+<text x="832" y="178" fill="#175e51" font-size="12" font-weight="650" text-anchor="start">DB.JS · LIBRARY</text>
+<text x="825" y="210" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Debounced queue</text>
+<text x="825" y="235" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Stage edits and wait for ink idle</text>
+<rect x="39" y="355" width="209" height="116" rx="14" fill="#ffffff" stroke="#aab9cd"/>
+<rect x="53" y="369" width="181" height="22" rx="5" fill="#edf1f6" stroke="none"/>
+<text x="62" y="385" fill="#374e6a" font-size="12" font-weight="650" text-anchor="start">DEPLOYMENT</text>
+<text x="55" y="417" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Static resources</text>
+<text x="55" y="442" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">HTML, CSS, JS, and icons</text>
+<text x="55" y="461" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Relative paths within one scope</text>
+<rect x="285" y="355" width="225" height="116" rx="14" fill="#ffffff" stroke="#aab9cd"/>
+<rect x="299" y="369" width="197" height="22" rx="5" fill="#edf1f6" stroke="none"/>
+<text x="308" y="385" fill="#374e6a" font-size="12" font-weight="650" text-anchor="start">CACHE STORAGE</text>
+<text x="301" y="417" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Service worker</text>
+<text x="301" y="442" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Precache and serve the v11 shell</text>
+<rect x="547" y="355" width="225" height="116" rx="14" fill="#ffffff" stroke="#ac9bca"/>
+<rect x="561" y="369" width="197" height="22" rx="5" fill="#f0ebfa" stroke="none"/>
+<text x="570" y="385" fill="#5d438c" font-size="12" font-weight="650" text-anchor="start">PDF.JS · ZIP.JS</text>
+<text x="563" y="417" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">PDF and ZIP export</text>
+<text x="563" y="442" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">PDF pages and editable JSON</text>
+<text x="563" y="461" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Subject folders and note files</text>
+<rect x="809" y="355" width="225" height="116" rx="14" fill="#ffffff" stroke="#80b7aa"/>
+<rect x="823" y="369" width="197" height="22" rx="5" fill="#e5f4f0" stroke="none"/>
+<text x="832" y="385" fill="#175e51" font-size="12" font-weight="650" text-anchor="start">INDEXEDDB</text>
+<text x="825" y="417" fill="#182b45" font-size="17" font-weight="700" text-anchor="start">Notebook data</text>
+<text x="825" y="442" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Folders, notes, pages, and meta</text>
+<text x="825" y="461" fill="#4d617b" font-size="13" font-weight="400" text-anchor="start">Local transactions</text>
+<rect x="547" y="509" width="225" height="57" rx="10" fill="#ffffff" stroke="#ac9bca"/>
+<text x="561" y="534" fill="#182b45" font-size="15" font-weight="700" text-anchor="start">iPadOS Files or downloads</text>
+<text x="561" y="552" fill="#4d617b" font-size="12" font-weight="400" text-anchor="start">The user chooses the destination.</text>
+</svg>

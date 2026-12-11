@@ -65,7 +65,17 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
   height: var(--header-height);
   flex: 0 0 var(--header-height);
 }
-.sidebar-header { gap: 8px; justify-content: space-between; padding: 0 15px 0 19px; }
+.sidebar-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: var(--header-height) auto;
+  column-gap: 8px;
+  height: auto;
+  flex: none;
+  padding: 0 16px 4px;
+}
+#install-all { grid-column: 1 / -1; min-height: 36px; }
+#install-all svg { width: 16px; height: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-weight: 750; font-size: 18px; letter-spacing: -.55px; }
 .brand-mark {
   display: grid;

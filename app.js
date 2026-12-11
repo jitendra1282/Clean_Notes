@@ -1,16 +1,18 @@
 import {
-  DEFAULT_SETTINGS, Library, TEMPLATES, makeBackup, newId, newPage, parseBackup, put, remove,
+  DEFAULT_SETTINGS, Library, TEMPLATES, backupDocument, makeBackup, newId, newPage, parseBackup, put, remove,
 } from "./db.js";
 import { MAX_ZOOM, MIN_ZOOM, PaperCanvas, renderPageImage } from "./canvas.js";
 import { PAPER_HEIGHT, PAPER_WIDTH, clipboardImage, compressImage, fitTextBox, itemHeight } from "./attachments.js";
 import { createNotePDF } from "./pdf.js";
 import { starterLibrary } from "./starter.js";
+import { zipFiles } from "./zip.js";
 
 const $ = id => document.getElementById(id);
 const PORTRAIT_DRAWER = "(max-width: 900px) and (orientation: portrait)";
 const SMALL_SCREEN = matchMedia(`(max-width: 760px), ${PORTRAIT_DRAWER}`);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HISTORY_LIMIT = 100;
+const LIBRARY_EXPORT_TITLE = "Jitendra's Clean Notes";
 const EDITABLE_TEXT = "textarea:not([readonly], :disabled), input:is([type=text], [type=search], :not([type])):not([readonly], :disabled)";
 const SUBJECT_COLORS = ["#4f6dda", "#8159c6", "#19866f", "#ae6f26"];
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -38,8 +40,8 @@ let printURLs = [];
 let internalClipboard;
 let clipboardPNG;
 let imageTarget;
-let shareFile;
-let preparingShare = false;
+let preparedExport;
+let preparingExport = false;
 let textEditor;
 let sidebarClosed = SMALL_SCREEN.matches;
 
@@ -236,7 +238,7 @@ function renderHeader() {
   $("crumb-folder").textContent = activeNote ? folderName(activeNote.folderId) : "";
   $("note-menu").disabled = !activeNote;
   $("paper-mode").disabled = !page;
-  $("share").disabled = !page || preparingShare;
+  renderExportControls();
   $("pencil-only").setAttribute("aria-checked", String(settings.pencil));
   document.title = activeNote ? `${activeNote.title} · Clean Notes` : "Clean Notes";
 }
@@ -1032,6 +1034,8 @@ async function deleteFolder(folder) {
 
 function folderMenu(anchor, folder) {
   openMenu(anchor, [
+    { label: "Install Folder", action: () => runExport(() => installArchive(folder.id)), disabled: preparingExport },
+    null,
     { label: "Rename subject", action: () => renameFolder(folder) },
     { label: "Delete subject", danger: true, action: () => deleteFolder(folder) },
   ]);
@@ -1180,49 +1184,152 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+function exportName(label, used) {
+  const name = safeFilename(label.normalize("NFC")).replace(/^\.+/, "").trim() || "Clean Notes";
+  const { read } = new TextEncoder().encodeInto(name, new Uint8Array(240));
+  const stem = name.slice(0, read).replace(/[. ]+$/, "");
+  let candidate = stem;
+  for (let suffix = 2; used.has(candidate.toLowerCase()); suffix++) candidate = `${stem} (${suffix})`;
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function exportGroups(subjects, records) {
+  const unfiled = { subject: null, name: "Unfiled", notes: [] };
+  const byId = new Map([...subjects].sort((a, b) => a.id.localeCompare(b.id))
+    .map(subject => [subject.id, { subject, notes: [] }]));
+  for (const note of [...records].sort((a, b) => a.id.localeCompare(b.id))) {
+    const group = byId.get(note.folderId) ?? unfiled;
+    group.notes.push({ note });
+  }
+  const groups = [...byId.values()];
+  const used = new Set();
+  if (unfiled.notes.length) {
+    used.add("unfiled");
+    groups.push(unfiled);
+  }
+  for (const group of groups) {
+    if (group.subject) group.name = exportName(group.subject.name, used);
+    const noteNames = new Set();
+    for (const entry of group.notes) entry.name = exportName(entry.note.title, noteNames);
+  }
+  return groups;
+}
+
+async function noteExportFiles({ note, name }, pages, subject) {
+  if (pages.some(record => !record)) throw new Error(`A page is missing from "${note.title}".`);
+  const backup = backupDocument(subject ? [subject] : [], [{ ...note, folderId: subject?.id ?? null }], pages);
+  const editable = new File([JSON.stringify(backup)], `${name}.cleannotes`, { type: "application/json" });
+  const pdf = new File([await createNotePDF(pages)], `${name}.pdf`, { type: "application/pdf" });
+  return [pdf, editable];
+}
+
+async function installArchive(subjectId) {
+  let groups;
+  let pages;
+  if (subjectId) {
+    groups = structuredClone(exportGroups(folders, notes).filter(group => group.subject?.id === subjectId));
+    if (!groups.length) throw new Error("This subject is no longer available.");
+    const pageIds = new Set(groups[0].notes.flatMap(({ note }) => note.pageIds));
+    ({ pages } = await library.snapshot(["pages"], { pages: pageIds }));
+  } else {
+    const backup = await makeBackup(library);
+    groups = exportGroups(backup.folders, backup.notes);
+    pages = backup.pages;
+  }
+
+  const pageById = new Map(pages.map(record => [record.id, record]));
+  const entries = [];
+  for (const group of groups) {
+    const path = `${group.name}/`;
+    entries.push({ name: path });
+    for (const entry of group.notes) {
+      const records = entry.note.pageIds.map(id => pageById.get(id));
+      for (const file of await noteExportFiles(entry, records, group.subject)) {
+        entries.push({ name: path + file.name, data: file });
+      }
+    }
+  }
+  const title = subjectId ? groups[0].subject.name : LIBRARY_EXPORT_TITLE;
+  const name = subjectId ? groups[0].name : title;
+  const zip = await zipFiles(entries);
+  return { files: [new File([zip], `${name}.zip`, { type: zip.type })], title };
+}
+
+async function saveNoteFiles() {
+  for (const group of exportGroups(folders, notes)) {
+    const entry = group.notes.find(({ note }) => note === activeNote);
+    if (!entry) continue;
+    const title = entry.note.title;
+    const files = await noteExportFiles(entry, structuredClone(notePages), group.subject);
+    return { files, title };
+  }
+  throw new Error("This note is no longer available.");
+}
+
+async function downloadExport({ files }) {
+  if (files.length === 1) {
+    download(files[0], files[0].name);
+    return;
+  }
+  const zip = await zipFiles(files.map(file => ({ name: file.name, data: file })));
+  download(zip, files[0].name.replace(/\.pdf$/, ".zip"));
+}
+
+function offerShare(prepared) {
+  preparedExport = prepared;
+  $("share-dialog").showModal();
+}
+
 async function sharePrepared(prepared, retry = false) {
   try {
-    await navigator.share({ files: [prepared.file], title: prepared.title });
+    await navigator.share(prepared);
     $("share-dialog").close();
   } catch (error) {
     if (error.name === "AbortError") return;
     if (!retry && error.name === "NotAllowedError") {
-      shareFile = prepared;
-      $("share-dialog").showModal();
+      offerShare(prepared);
     } else {
       $("share-dialog").close();
-      download(prepared.file, prepared.file.name);
+      await downloadExport(prepared);
     }
   }
 }
 
-async function shareNote() {
-  const note = activeNote;
-  if (!page || preparingShare) return;
+function renderExportControls() {
+  $("install-all").disabled = !library || preparingExport;
+  $("save-file").disabled = !page || preparingExport;
+}
+
+async function runExport(build, button) {
+  if (!library || preparingExport || !paper.finishText()) return;
   paper.finish();
-  preparingShare = true;
-  $("share").disabled = true;
-  $("share").querySelector("span").textContent = "Preparing…";
+  preparingExport = true;
+  renderExportControls();
+  const label = button?.querySelector("span");
+  const originalLabel = label?.textContent;
+  if (label) label.textContent = "Preparing…";
+  else toast("Preparing export…");
   try {
-    const title = note.title;
-    const records = notePages.map(record => ({
-      template: record.template, strokes: [...record.strokes], items: [...record.items],
-    }));
-    const blob = await createNotePDF(records);
-    const file = new File([blob], `${safeFilename(title)}.pdf`, { type: "application/pdf" });
-    if (!navigator.share || !navigator.canShare?.({ files: [file] })) {
-      download(file, file.name);
+    const prepared = await build();
+    if (!navigator.share || !navigator.canShare?.({ files: prepared.files })) {
+      await downloadExport(prepared);
     } else if (navigator.userActivation?.isActive === false) {
-      shareFile = { file, title };
-      $("share-dialog").showModal();
+      offerShare(prepared);
     } else {
-      await sharePrepared({ file, title });
+      await sharePrepared(prepared);
     }
   } finally {
-    preparingShare = false;
-    $("share").disabled = !page;
-    $("share").querySelector("span").textContent = "Share";
+    preparingExport = false;
+    renderExportControls();
+    if (label) label.textContent = originalLabel;
   }
+}
+
+async function shareNotePDF() {
+  const title = activeNote.title;
+  const pdf = await createNotePDF(structuredClone(notePages));
+  return { files: [new File([pdf], `${safeFilename(title)}.pdf`, { type: pdf.type })], title };
 }
 
 async function printNote() {
@@ -1261,56 +1368,14 @@ async function exportPNG(allPages = false) {
     for (const [index, item] of records.entries()) {
       files.push({
         name: `page-${String(index + 1).padStart(3, "0")}.png`,
-        data: new Uint8Array(await (await renderPageImage(item, theme)).arrayBuffer()),
+        data: await renderPageImage(item, theme),
       });
     }
-    download(zipFiles(files), `${filename} - PNG pages.zip`);
+    download(await zipFiles(files), `${filename} - PNG pages.zip`);
   } else {
     const suffix = note.pageIds.length > 1 ? ` - Page ${settings.pageIndex + 1}` : "";
     download(await renderPageImage(record, theme), `${filename}${suffix}.png`);
   }
-}
-
-function zipFiles(files) {
-  // PNG data is already compressed. ZIP stores each image with its own CRC and filename.
-  const table = Uint32Array.from({ length: 256 }, (_, value) => {
-    for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
-    return value;
-  });
-  const entries = [];
-  const directory = [];
-  let offset = 0;
-  let directorySize = 0;
-  for (const file of files) {
-    let crc = 0xffffffff;
-    for (const byte of file.data) crc = (crc >>> 8) ^ table[(crc ^ byte) & 255];
-    crc ^= 0xffffffff;
-    const name = new TextEncoder().encode(file.name);
-    const local = new DataView(new ArrayBuffer(30));
-    const central = new DataView(new ArrayBuffer(46));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint16(12, 0x21, true);
-    local.setUint32(14, crc, true);
-    local.setUint32(18, file.data.length, true);
-    local.setUint32(22, file.data.length, true);
-    local.setUint16(26, name.length, true);
-    central.setUint32(0, 0x02014b50, true);
-    central.setUint16(4, 20, true);
-    new Uint8Array(central.buffer).set(new Uint8Array(local.buffer, 4, 26), 6);
-    central.setUint32(42, offset, true);
-    entries.push(local.buffer, name, file.data);
-    directory.push(central.buffer, name);
-    offset += local.byteLength + name.length + file.data.length;
-    directorySize += central.byteLength + name.length;
-  }
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, directorySize, true);
-  end.setUint32(16, offset, true);
-  return new Blob([...entries, ...directory, end.buffer], { type: "application/zip" });
 }
 
 async function exportBackup() {
@@ -1360,12 +1425,13 @@ async function importBackup(file) {
 function backupMenu(anchor) {
   if (!library) return;
   openMenu(anchor, [
+    { label: "Share note as PDF", action: () => runExport(shareNotePDF), disabled: !page || preparingExport },
     { label: "Print or save note as PDF", action: printNote, disabled: !page },
     { label: "Export page as PNG", action: () => exportPNG(), disabled: !page },
     ...(activeNote?.pageIds.length > 1 ? [{ label: "Export all pages as PNG (ZIP)", action: () => exportPNG(true), disabled: !page }] : []),
     null,
     { label: "Export all notes (.json)", action: exportBackup },
-    { label: "Import notes (.json)", action: () => $("import-file").click() },
+    { label: "Import notes (.json or .cleannotes)", action: () => $("import-file").click() },
   ]);
 }
 
@@ -1434,15 +1500,25 @@ function connectControls() {
   $("note-menu").onclick = () => { if (activeNote) noteMenu($("note-menu"), activeNote); };
   $("backup").onclick = () => backupMenu($("backup"));
   $("export").onclick = () => backupMenu($("export"));
-  $("share").onclick = () => { void shareNote().catch(report); };
+  $("install-all").onclick = () => { void runExport(installArchive, $("install-all")).catch(report); };
+  $("save-file").onclick = () => { if (page) void runExport(saveNoteFiles, $("save-file")).catch(report); };
   $("share-cancel").onclick = () => $("share-dialog").close();
   $("share-download").onclick = () => {
-    const { file } = shareFile;
-    download(file, file.name);
+    void downloadExport(preparedExport).catch(report);
     $("share-dialog").close();
   };
-  $("share-ready").onclick = () => { void sharePrepared(shareFile, true); };
-  $("share-dialog").onclose = () => { shareFile = null; };
+  $("share-ready").onclick = async () => {
+    const button = $("share-ready");
+    button.disabled = true;
+    try {
+      await sharePrepared(preparedExport, true);
+    } catch (error) {
+      report(error);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  $("share-dialog").onclose = () => { preparedExport = null; };
   $("previous-page").onclick = () => changePage(settings.pageIndex - 1);
   $("next-page").onclick = () => changePage(settings.pageIndex + 1);
   $("page-select").onchange = event => changePage(Number(event.target.value));

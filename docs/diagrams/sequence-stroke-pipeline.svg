@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1190 843" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, sans-serif">
+<title id="title">Stroke capture and persistence</title>
+<desc id="desc">Boundary splitting runs during sample intake. Pointer release finalizes one editable gesture.</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#607b98"/></marker></defs>
+<rect x="0" y="0" width="1190" height="843" rx="22" fill="#f7f9fd" stroke="none"/>
+<text x="32" y="52" fill="#182b45" font-size="32" font-weight="700" text-anchor="start">Stroke capture and persistence</text>
+<text x="34" y="79" fill="#4d617b" font-size="14" font-weight="400" text-anchor="start">Boundary splitting runs during sample intake. Pointer release finalizes one editable gesture.</text>
+<rect x="14" y="109" width="192" height="63" rx="12" fill="#e9f0ff" stroke="#8ca9e0"/>
+<text x="110" y="135" fill="#182b45" font-size="15" font-weight="700" text-anchor="middle">Pointer</text>
+<text x="110" y="155" fill="#4d617b" font-size="12" font-weight="400" text-anchor="middle">Pencil, touch, mouse</text>
+<path d="M110 175 L110 767" fill="none" stroke="#aabbd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="247" y="109" width="192" height="63" rx="12" fill="#e9f0ff" stroke="#8ca9e0"/>
+<text x="343" y="135" fill="#182b45" font-size="15" font-weight="700" text-anchor="middle">PaperCanvas</text>
+<text x="343" y="155" fill="#4d617b" font-size="12" font-weight="400" text-anchor="middle">Capture and geometry</text>
+<path d="M343 175 L343 767" fill="none" stroke="#aabbd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="480" y="109" width="192" height="63" rx="12" fill="#e9f0ff" stroke="#8ca9e0"/>
+<text x="576" y="135" fill="#182b45" font-size="15" font-weight="700" text-anchor="middle">Active canvas</text>
+<text x="576" y="155" fill="#4d617b" font-size="12" font-weight="400" text-anchor="middle">Frame preview</text>
+<path d="M576 175 L576 767" fill="none" stroke="#aabbd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="713" y="109" width="192" height="63" rx="12" fill="#e9f0ff" stroke="#8ca9e0"/>
+<text x="809" y="135" fill="#182b45" font-size="15" font-weight="700" text-anchor="middle">Page model</text>
+<text x="809" y="155" fill="#4d617b" font-size="12" font-weight="400" text-anchor="middle">Ink and linked history</text>
+<path d="M809 175 L809 767" fill="none" stroke="#aabbd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="946" y="109" width="192" height="63" rx="12" fill="#e9f0ff" stroke="#8ca9e0"/>
+<text x="1042" y="135" fill="#182b45" font-size="15" font-weight="700" text-anchor="middle">Library / IndexedDB</text>
+<text x="1042" y="155" fill="#4d617b" font-size="12" font-weight="400" text-anchor="middle">Queue and local transaction</text>
+<path d="M1042 175 L1042 767" fill="none" stroke="#aabbd0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<path d="M110 208 L343 208" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="226.5" y="200" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">pointerdown and pointer capture</text>
+<path d="M343 249 L1042 249" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="692.5" y="241" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">beginInk() clears the idle timer</text>
+<rect x="82" y="269" width="1046" height="31" rx="6" fill="#e7effc" stroke="none"/>
+<text x="98" y="290" fill="#304f77" font-size="13" font-weight="570" text-anchor="start">Sample intake · Convert screen coordinates to paper coordinates and append points.</text>
+<path d="M110 329 L343 329" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="226.5" y="321" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">Move or raw update with samples</text>
+<path d="M343 368 L809 368" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="576.0" y="360" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">Append overflow page if a crossing needs one</text>
+<rect x="82" y="386" width="1046" height="31" rx="6" fill="#e7effc" stroke="none"/>
+<text x="98" y="407" fill="#304f77" font-size="13" font-weight="570" text-anchor="start">At the seam · Interpolate x and pressure, then record local y = 1132 on one page and y = 0 on its neighbor.</text>
+<path d="M343 452 L576 452" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="459.5" y="444" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">rAF paints stable curve segments</text>
+<path d="M110 498 L343 498" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="226.5" y="490" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">pointerup and final sample</text>
+<path d="M343 541 L809 541" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="576.0" y="533" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">finish() sends parts to editPenStroke()</text>
+<rect x="82" y="558" width="1046" height="31" rx="6" fill="#e7effc" stroke="none"/>
+<text x="98" y="579" fill="#304f77" font-size="13" font-weight="570" text-anchor="start">History · Store all parts under one group ID and add a marker to each affected page.</text>
+<path d="M809 623 L1042 623" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="925.5" y="615" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">Stage model changes</text>
+<path d="M809 658 L343 658" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="576.0" y="650" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">Update committed ink</text>
+<path d="M343 693 L576 693" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="459.5" y="685" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">Clear the active preview</text>
+<path d="M343 730 L1042 730" fill="none" stroke="#607b98" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="692.5" y="722" fill="#182b45" font-size="13" font-weight="550" text-anchor="middle">endInk() starts the 1,000 ms idle delay</text>
+<rect x="82" y="777" width="1046" height="31" rx="6" fill="#e7effc" stroke="none"/>
+<text x="98" y="798" fill="#304f77" font-size="13" font-weight="570" text-anchor="start">Save · After the idle delay, flush pending records in a transaction. A hidden-document event requests an earlier flush.</text>
+</svg>

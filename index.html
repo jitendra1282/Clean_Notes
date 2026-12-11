@@ -54,6 +54,7 @@
       <div class="sidebar-header">
         <div class="brand"><span class="brand-mark"><svg><use href="#i-notebook"/></svg></span><span>Clean Notes</span></div>
         <button class="icon-button" id="backup" type="button" aria-label="Export / Backup" aria-haspopup="menu" aria-expanded="false" title="Export / Backup"><svg><use href="#i-backup"/></svg></button>
+        <button class="secondary-button" id="install-all" type="button" disabled><svg><use href="#i-backup"/></svg><span>Install All</span></button>
       </div>
       <div class="sidebar-actions">
         <button class="primary-button new-note" id="new-note" type="button"><svg><use href="#i-plus"/></svg>New note</button>
@@ -81,7 +82,7 @@
           <span class="save-status" id="save-status" role="status"><span class="status-dot"></span><span id="save-label">Opening library…</span></span>
           <button class="pencil-toggle" id="pencil-only" type="button" role="switch" aria-checked="false" title="Write with Apple Pencil. Scroll with one finger or pinch with two."><svg><use href="#i-pen"/></svg><span>Pencil only</span><span class="switch-track" aria-hidden="true"></span></button>
           <button class="footer-button header-export" id="export" type="button" aria-label="Export" aria-haspopup="menu" aria-expanded="false" title="Export"><svg><use href="#i-backup"/></svg><span>Export</span></button>
-          <button class="primary-button share-button" id="share" type="button"><svg><use href="#i-share"/></svg><span>Share</span></button>
+          <button class="primary-button share-button" id="save-file" type="button" disabled><svg><use href="#i-share"/></svg><span>Save File</span></button>
           <button class="footer-button paper-mode-button" id="paper-mode" type="button" aria-label="Full-Screen Mode" aria-pressed="false" title="Full-Screen Mode" disabled><svg><use href="#i-fullscreen"/></svg><span>Full Screen</span></button>
           <button class="icon-button" id="note-menu" type="button" aria-label="Note options" title="Note options" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-more"/></svg></button>
         </div>
@@ -180,7 +181,7 @@
 
   <div class="menu" id="menu" role="menu" hidden></div>
   <input id="image-file" type="file" accept="image/*" multiple hidden>
-  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <input id="import-file" type="file" accept=".json,.cleannotes,application/json" hidden>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <form id="dialog-form" method="dialog">
       <h2 id="dialog-title"></h2>
@@ -209,11 +210,11 @@
     </form>
   </dialog>
   <dialog id="share-dialog" aria-labelledby="share-dialog-title">
-    <h2 id="share-dialog-title">PDF ready to share</h2>
+    <h2 id="share-dialog-title">Files ready to share</h2>
     <div class="dialog-actions">
       <button class="secondary-button" type="button" id="share-cancel">Cancel</button>
-      <button class="secondary-button" type="button" id="share-download">Download PDF</button>
-      <button class="primary-button" type="button" id="share-ready">Share PDF</button>
+      <button class="secondary-button" type="button" id="share-download">Download</button>
+      <button class="primary-button" type="button" id="share-ready">Share files</button>
     </div>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>

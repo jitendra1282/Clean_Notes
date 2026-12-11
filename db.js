@@ -82,14 +82,19 @@ export class Library {
     return this.pending.has(key) ? this.pending.get(key).value : value;
   }
 
-  async snapshot(stores) {
+  async snapshot(stores, keys = {}) {
     const transaction = this.database.transaction(stores, "readonly");
-    const records = await Promise.all(stores.map(name => requestResult(transaction.objectStore(name).getAll())));
+    const records = await Promise.all(stores.map(name => {
+      const store = transaction.objectStore(name);
+      const ids = keys[name];
+      return ids ? Promise.all([...ids].map(id => requestResult(store.get(id)))) : requestResult(store.getAll());
+    }));
     return Object.fromEntries(stores.map((name, index) => {
-      const map = new Map(records[index].map(record => [record.id, record]));
+      const ids = keys[name];
+      const map = new Map(records[index].filter(Boolean).map(record => [record.id, record]));
       for (const change of this.pending.values()) {
-        if (change.store !== name) continue;
-        if (change.value) map.set(change.id, change.value);
+        if (change.store !== name || (ids && !ids.has(change.id))) continue;
+        if (change.value) map.set(change.id, structuredClone(change.value));
         else map.delete(change.id);
       }
       return [name, [...map.values()]];
@@ -177,13 +182,17 @@ export class Library {
 export async function makeBackup(library) {
   const { folders, notes, pages } = await library.snapshot(["folders", "notes", "pages"]);
   const pageIds = new Set(notes.flatMap(note => note.pageIds));
+  return backupDocument(folders, notes, pages.filter(page => pageIds.has(page.id)));
+}
+
+export function backupDocument(folders, notes, pages) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     folders,
     notes,
-    pages: pages.filter(page => pageIds.has(page.id)),
+    pages,
   };
 }
 
